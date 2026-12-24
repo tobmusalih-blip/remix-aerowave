@@ -1,8 +1,10 @@
 package com.example.audio
 
 import android.content.Context
+import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.net.Uri
+import android.os.PowerManager
 import com.example.data.Song
 import java.io.IOException
 
@@ -32,6 +34,13 @@ class DeviceAudioPlayer(context: Context) {
         playWhenReady = true
         isPrepared = false
         pendingSeekMillis = 0
+        player.setAudioAttributes(
+            AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                .build(),
+        )
+        player.setWakeMode(appContext, PowerManager.PARTIAL_WAKE_LOCK)
 
         player.setOnPreparedListener { preparedPlayer ->
             if (preparedPlayer !== mediaPlayer) return@setOnPreparedListener

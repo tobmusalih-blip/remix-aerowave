@@ -4,7 +4,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
-import com.example.data.LibraryFilter
 import com.example.data.Playlist
 import com.example.ui.theme.AppAccentTheme
 
@@ -50,12 +49,11 @@ data class AppStrings(
 
     // Home
     val goodMorning: String,
-    val searchPlaceholder: String,
     val onDeviceSongs: String,
-    val seeAll: String,
-    val searchResults: String,
-    val noMatchesTitle: String,
-    val noMatchesBody: String,
+    val lastPlayedTitle: String,
+    val noLastPlayedTitle: String,
+    val noLastPlayedBody: String,
+    val browseDeviceAudio: String,
     val audioPermissionTitle: String,
     val audioPermissionBody: String,
     val grantAudioPermission: String,
@@ -88,12 +86,11 @@ data class AppStrings(
     // Library
     val myLibrary: String,
     val filterLibraryHint: String,
-    val tabPlaylists: String,
-    val tabSongs: String,
-    val tabAlbums: String,
-    val tabArtists: String,
     val createNewPlaylist: String,
     val createNewPlaylistSub: String,
+    val noPlaylistsTitle: String,
+    val noPlaylistsBody: String,
+    val noPlaylistMatches: String,
     val songsWord: String,
     val plCustomSub: String,
 
@@ -166,12 +163,11 @@ private val EnglishStrings = AppStrings(
     themeAmber = "Royal Amber",
 
     goodMorning = "Good Morning",
-    searchPlaceholder = "Search songs, artists...",
     onDeviceSongs = "Music on your device",
-    seeAll = "See All",
-    searchResults = "Search Results",
-    noMatchesTitle = "No matching tracks found",
-    noMatchesBody = "Try changing your search.",
+    lastPlayedTitle = "Last played",
+    noLastPlayedTitle = "Nothing played yet",
+    noLastPlayedBody = "Choose a track from your device to get started.",
+    browseDeviceAudio = "Browse device audio",
     audioPermissionTitle = "Allow audio access",
     audioPermissionBody = "AeroWave needs access to audio files on this device.",
     grantAudioPermission = "Grant access",
@@ -202,12 +198,11 @@ private val EnglishStrings = AppStrings(
 
     myLibrary = "My Library",
     filterLibraryHint = "Filter your library...",
-    tabPlaylists = "Playlists",
-    tabSongs = "Songs",
-    tabAlbums = "Albums",
-    tabArtists = "Artists",
     createNewPlaylist = "Create New Playlist",
     createNewPlaylistSub = "Build your own collection",
+    noPlaylistsTitle = "No playlists yet",
+    noPlaylistsBody = "Create a playlist to collect your favorite tracks.",
+    noPlaylistMatches = "No matching playlists found.",
     songsWord = "Songs",
 
     plCustomSub = "Created by you",
@@ -278,12 +273,11 @@ private val ArabicStrings = AppStrings(
     themeAmber = "عنبر ملكي",
 
     goodMorning = "صباح الخير",
-    searchPlaceholder = "ابحث عن أغنية أو فنان...",
     onDeviceSongs = "الأغاني على جهازك",
-    seeAll = "عرض الكل",
-    searchResults = "نتائج البحث",
-    noMatchesTitle = "لم يتم العثور على أغاني مطابقة",
-    noMatchesBody = "جرّب تغيير كلمات البحث.",
+    lastPlayedTitle = "آخر ما تم تشغيله",
+    noLastPlayedTitle = "لم يتم تشغيل أي أغنية بعد",
+    noLastPlayedBody = "اختر أغنية من جهازك للبدء.",
+    browseDeviceAudio = "تصفح ملفات الجهاز",
     audioPermissionTitle = "السماح بالوصول إلى الصوت",
     audioPermissionBody = "يحتاج AeroWave إلى إذن لقراءة الملفات الصوتية على هذا الجهاز.",
     grantAudioPermission = "منح الإذن",
@@ -314,12 +308,11 @@ private val ArabicStrings = AppStrings(
 
     myLibrary = "مكتبتي",
     filterLibraryHint = "تصفية مكتبتك...",
-    tabPlaylists = "القوائم",
-    tabSongs = "الأغاني",
-    tabAlbums = "الألبومات",
-    tabArtists = "الفنانون",
     createNewPlaylist = "إنشاء قائمة جديدة",
     createNewPlaylistSub = "أنشئ مجموعتك الخاصة",
+    noPlaylistsTitle = "لا توجد قوائم بعد",
+    noPlaylistsBody = "أنشئ قائمة لتجميع أغانيك المفضلة.",
+    noPlaylistMatches = "لم يتم العثور على قوائم مطابقة.",
     songsWord = "أغنية",
 
     plCustomSub = "من إنشائك",
@@ -384,13 +377,6 @@ object AeroStrings {
         @Composable
         @ReadOnlyComposable
         get() = LocalAppLanguage.current
-}
-
-fun AppStrings.libraryFilterLabel(filter: LibraryFilter): String = when (filter) {
-    LibraryFilter.PLAYLISTS -> tabPlaylists
-    LibraryFilter.SONGS -> tabSongs
-    LibraryFilter.ALBUMS -> tabAlbums
-    LibraryFilter.ARTISTS -> tabArtists
 }
 
 fun AppStrings.themeTitle(theme: AppAccentTheme): String = when (theme) {

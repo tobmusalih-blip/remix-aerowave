@@ -2,7 +2,6 @@
     <string name="app_name">AeroWave</string>
     <string name="greeting_morning">Good Morning</string>
     <string name="greeting_user_name">Hitesh</string>
-    <string name="search_placeholder">Search songs, artists...</string>
     <string name="now_playing_title">Now Playing</string>
     <string name="my_library_title">My Library</string>
     <string name="create_new_playlist">Create New Playlist</string>
@@ -14,10 +13,6 @@
     <string name="explore_title">Explore</string>
     <string name="premium_title">AeroWave Premium</string>
     <string name="premium_subtitle">Lossless audio, zero ads &amp; dreamy offline vibes</string>
-    <string name="tab_playlists">Playlists</string>
-    <string name="tab_songs">Songs</string>
-    <string name="tab_albums">Albums</string>
-    <string name="tab_artists">Artists</string>
     <string name="equalizer_title">Equalizer</string>
     <string name="queue_lyrics_title">Queue &amp; Lyrics</string>
     <string name="cd_menu">Open menu</string>
@@ -43,4 +38,6 @@
     <string name="dialog_playlist_name_hint">Playlist name</string>
     <string name="dialog_create_button">Create</string>
     <string name="dialog_cancel_button">Cancel</string>
+    <string name="on_device_queue">Music on your device</string>
+    <string name="media_playback_channel">Music playback</string>
 </resources>

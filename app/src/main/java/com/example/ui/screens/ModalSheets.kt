@@ -67,6 +67,7 @@ import com.example.data.MusicRepository
 import com.example.data.Playlist
 import com.example.data.Song
 import com.example.ui.components.ArtworkImage
+import com.example.ui.components.SongArtworkImage
 import com.example.ui.components.GlassCard
 import com.example.ui.components.GoldCrownBadge
 import com.example.ui.components.TrackRowCard
@@ -307,8 +308,9 @@ fun QueueLyricsBottomSheet(
             }
             Spacer(modifier = Modifier.height(14.dp))
             if (tabIndex == 0) {
+                val queue = uiState.playbackQueue.ifEmpty { uiState.songs }
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(uiState.songs, key = { "q_${it.id}" }) { track ->
+                    items(queue, key = { "q_${it.id}" }) { track ->
                         TrackRowCard(song = track, isCurrentSong = track.id == currentSong.id, isPlaying = uiState.isPlaying, onClick = { onSelectSong(track) }, onPlayClick = { onSelectSong(track) }, trailingBadge = formatTime(track.durationSeconds))
                     }
                 }
@@ -361,9 +363,16 @@ fun AddToPlaylistBottomSheet(
             LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.heightIn(max = 320.dp)) {
                 items(uiState.playlists, key = { "add_${it.id}" }) { pl ->
                     val alreadyIn = pl.songIds.contains(currentSong.id)
+                    val coverSong = pl.songIds.firstNotNullOfOrNull { id ->
+                        uiState.songs.find { it.id == id }
+                    }
                     GlassCard(onClick = { onAddToPlaylist(pl.id) }, modifier = Modifier.fillMaxWidth()) {
                         Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                            ArtworkImage(artwork = pl.artwork, contentDescription = s.playlistTitle(pl), modifier = Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)))
+                            if (coverSong != null) {
+                                SongArtworkImage(song = coverSong, contentDescription = s.playlistTitle(pl), modifier = Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)))
+                            } else {
+                                ArtworkImage(artwork = pl.artwork, contentDescription = s.playlistTitle(pl), modifier = Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)))
+                            }
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(s.playlistTitle(pl), style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold, color = p.textPrimary))
@@ -404,7 +413,12 @@ fun PlaylistDetailBottomSheet(
     ) {
         Column(modifier = Modifier.fillMaxWidth().heightIn(max = 560.dp).padding(horizontal = 20.dp).padding(bottom = 26.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                ArtworkImage(artwork = playlist.artwork, contentDescription = s.playlistTitle(playlist), modifier = Modifier.size(72.dp).clip(RoundedCornerShape(18.dp)).border(1.dp, p.glassBorderGlow, RoundedCornerShape(18.dp)))
+                val coverSong = tracks.firstOrNull()
+                if (coverSong != null) {
+                    SongArtworkImage(song = coverSong, contentDescription = s.playlistTitle(playlist), modifier = Modifier.size(72.dp).clip(RoundedCornerShape(18.dp)).border(1.dp, p.glassBorderGlow, RoundedCornerShape(18.dp)))
+                } else {
+                    ArtworkImage(artwork = playlist.artwork, contentDescription = s.playlistTitle(playlist), modifier = Modifier.size(72.dp).clip(RoundedCornerShape(18.dp)).border(1.dp, p.glassBorderGlow, RoundedCornerShape(18.dp)))
+                }
                 Spacer(modifier = Modifier.width(14.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(s.playlistTitle(playlist), style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold, color = p.textPrimary), maxLines = 1, overflow = TextOverflow.Ellipsis)

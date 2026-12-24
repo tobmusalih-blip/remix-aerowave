@@ -9,13 +9,6 @@ enum class BottomTab(val label: String) {
     PREMIUM("Premium"),
 }
 
-enum class LibraryFilter(val label: String) {
-    PLAYLISTS("Playlists"),
-    SONGS("Songs"),
-    ALBUMS("Albums"),
-    ARTISTS("Artists"),
-}
-
 enum class RepeatMode {
     OFF,
     ALL,
@@ -44,8 +37,6 @@ data class Song(
     val artist: String,
     val album: String,
     val durationSeconds: Int,
-    val albumId: String,
-    val artistId: String,
     val artwork: ArtworkType = ArtworkType.DEFAULT,
 )
 
@@ -57,25 +48,6 @@ data class Playlist(
     val artwork: ArtworkType,
     val songIds: List<String>,
     val isCustom: Boolean = false,
-)
-
-@Immutable
-data class AlbumInfo(
-    val id: String,
-    val title: String,
-    val artist: String,
-    val trackCount: Int,
-    val artwork: ArtworkType,
-    val primarySongId: String,
-)
-
-@Immutable
-data class ArtistInfo(
-    val id: String,
-    val name: String,
-    val trackCount: Int,
-    val artwork: ArtworkType,
-    val primarySongId: String,
 )
 
 @Immutable

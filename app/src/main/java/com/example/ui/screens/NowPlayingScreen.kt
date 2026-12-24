@@ -76,7 +76,7 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.RepeatMode
 import com.example.data.Song
-import com.example.ui.components.ArtworkImage
+import com.example.ui.components.SongArtworkImage
 import com.example.ui.components.GlassCard
 import com.example.ui.components.IridescentBackground
 import com.example.ui.i18n.AeroStrings
@@ -216,7 +216,7 @@ fun NowPlayingScreen(
                             .clip(RoundedCornerShape(30.dp))
                             .border(1.5.dp, p.glassBorderGlow, RoundedCornerShape(30.dp)),
                     ) {
-                        ArtworkImage(artwork = song.artwork, contentDescription = song.title, modifier = Modifier.fillMaxSize())
+                        SongArtworkImage(song = song, contentDescription = song.title, modifier = Modifier.fillMaxSize())
                     }
                 }
 
@@ -370,7 +370,7 @@ fun NowPlayingScreen(
                             Icon(Icons.Rounded.Equalizer, contentDescription = s.equalizerTitle, tint = p.iconPrimary, modifier = Modifier.size(24.dp))
                         }
                         IconButton(onClick = onOpenAddToPlaylist, modifier = Modifier.weight(1f).testTag("now_playing_playlist_button")) {
-                            Icon(Icons.Rounded.Tune, contentDescription = s.tabPlaylists, tint = p.iconPrimary, modifier = Modifier.size(23.dp))
+                            Icon(Icons.Rounded.Tune, contentDescription = s.addToPlaylist, tint = p.iconPrimary, modifier = Modifier.size(23.dp))
                         }
                     }
                 }

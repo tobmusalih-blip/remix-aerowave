@@ -44,7 +44,6 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.BottomTab
-import com.example.data.LibraryFilter
 import com.example.ui.components.FrostedBottomNavBar
 import com.example.ui.components.FrostedSideDrawerOverlay
 import com.example.ui.components.GlassCard
@@ -155,21 +154,13 @@ fun AeroWaveApp(
                         onMenuClick = viewModel::openSideDrawer,
                         onNotificationsClick = viewModel::openNotifications,
                         onAvatarClick = viewModel::openProfileMenu,
-                        onSearchChange = viewModel::updateHomeSearch,
                         onFilterClick = viewModel::openEqualizer,
-                        onSeeAllSongsClick = {
-                            viewModel.selectTab(BottomTab.LIBRARY)
-                            viewModel.selectLibraryFilter(LibraryFilter.SONGS)
-                        },
+                        onBrowseDeviceAudio = { viewModel.selectTab(BottomTab.EXPLORE) },
                         onRequestAudioPermission = requestAudioPermission,
                         onOpenAppSettings = openAppSettings,
                         onRetryAudioScan = viewModel::loadDeviceSongs,
-                        onTrackClick = { song ->
-                            viewModel.playSong(song, contextLabel = s.libraryPrefix, openPlayer = true)
-                        },
-                        onTrackPlayClick = { song ->
-                            viewModel.playSong(song, contextLabel = s.libraryPrefix, openPlayer = false)
-                        },
+                        onTrackClick = { song -> viewModel.playQueueSong(song) },
+                        onTrackPlayClick = { song -> viewModel.playQueueSong(song, openPlayer = false) },
                     )
 
                     BottomTab.EXPLORE -> ExploreScreen(
@@ -192,30 +183,10 @@ fun AeroWaveApp(
                         onSearchToggle = viewModel::toggleLibrarySearch,
                         onSearchChange = viewModel::updateLibrarySearch,
                         onCreatePlaylistClick = viewModel::openCreatePlaylistDialog,
-                        onSelectFilter = viewModel::selectLibraryFilter,
                         onPlaylistClick = viewModel::openPlaylistDetail,
                         onPlaylistPlayClick = { pl -> viewModel.playPlaylist(pl, openPlayer = true) },
                         onDeletePlaylist = { pl -> viewModel.deletePlaylist(pl.id) },
                         onAddCurrentSongToPlaylist = { pl -> viewModel.addCurrentSongToPlaylist(pl.id) },
-                        onTrackClick = { song ->
-                            viewModel.playSong(song, contextLabel = "${s.libraryPrefix} · ${s.tabSongs}", openPlayer = true)
-                        },
-                        onTrackPlayClick = { song ->
-                            viewModel.playSong(song, contextLabel = "${s.libraryPrefix} · ${s.tabSongs}", openPlayer = false)
-                        },
-                        onAlbumClick = { album ->
-                            uiState.songs.find { it.id == album.primarySongId }?.let { song ->
-                                viewModel.playSong(song, contextLabel = "${s.albumPrefix} · ${album.title}", openPlayer = true)
-                            }
-                        },
-                        onArtistClick = { artist ->
-                            uiState.songs.find { it.id == artist.primarySongId }?.let { song ->
-                                viewModel.playSong(song, contextLabel = "${s.artistPrefix} · ${artist.name}", openPlayer = true)
-                            }
-                        },
-                        onRequestAudioPermission = requestAudioPermission,
-                        onOpenAppSettings = openAppSettings,
-                        onRetryAudioScan = viewModel::loadDeviceSongs,
                     )
 
                     BottomTab.PREMIUM -> PremiumScreen(
@@ -362,7 +333,7 @@ fun AeroWaveApp(
                     currentSong = currentSong,
                     onDismiss = viewModel::closeQueueLyrics,
                     onSelectSong = { song ->
-                        viewModel.playSong(song, contextLabel = s.upNextQueue, openPlayer = true)
+                        viewModel.playQueueSong(song)
                         viewModel.closeQueueLyrics()
                     },
                 )
@@ -390,7 +361,15 @@ fun AeroWaveApp(
                 },
                 onPlaySong = { song ->
                     viewModel.closePlaylistDetail()
-                    viewModel.playSong(song, contextLabel = "${s.playlistPrefix} · ${pl.title}", openPlayer = true)
+                    viewModel.playSong(
+                        song = song,
+                        contextLabel = "${s.playlistPrefix} · ${pl.title}",
+                        openPlayer = true,
+                        contextPlaylistId = pl.id,
+                        queue = pl.songIds.mapNotNull { id ->
+                            uiState.songs.find { it.id == id }
+                        },
+                    )
                 },
                 onDelete = if (pl.isCustom) {
                     { viewModel.deletePlaylist(pl.id) }

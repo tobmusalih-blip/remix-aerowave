@@ -2,19 +2,23 @@ package com.example.viewmodel
 
 import android.Manifest
 import android.app.Application
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.IBinder
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.core.content.ContextCompat
-import com.example.audio.DeviceAudioPlayer
-import com.example.data.AlbumInfo
+import com.example.audio.MusicPlaybackService
+import com.example.audio.PlaybackListener
+import com.example.audio.PlaybackSnapshot
 import com.example.data.AppNotification
 import com.example.data.ArtworkType
-import com.example.data.ArtistInfo
 import com.example.data.BottomTab
-import com.example.data.LibraryFilter
 import com.example.data.MusicRepository
 import com.example.data.Playlist
 import com.example.data.RepeatMode
@@ -39,11 +43,10 @@ import java.util.UUID
 data class MusicUiState(
     val activeTab: BottomTab = BottomTab.HOME,
     val isNowPlayingOpen: Boolean = false,
-    val homeSearchQuery: String = "",
     val librarySearchQuery: String = "",
     val isLibrarySearchExpanded: Boolean = false,
-    val libraryFilter: LibraryFilter = LibraryFilter.PLAYLISTS,
     val songs: List<Song> = emptyList(),
+    val playbackQueue: List<Song> = emptyList(),
     val playlists: List<Playlist> = emptyList(),
     val favoriteSongIds: Set<String> = emptySet(),
     val currentSong: Song? = null,
@@ -82,16 +85,6 @@ data class MusicUiState(
     val unreadNotificationCount: Int
         get() = notifications.count { it.unread }
 
-    val filteredHomeSongs: List<Song>
-        get() = songs.filter { song ->
-            val q = homeSearchQuery.trim()
-            val matchesQuery = q.isEmpty() ||
-                song.title.contains(q, ignoreCase = true) ||
-                song.artist.contains(q, ignoreCase = true) ||
-                song.album.contains(q, ignoreCase = true)
-            matchesQuery
-        }
-
     val filteredLibraryPlaylists: List<Playlist>
         get() {
             val q = librarySearchQuery.trim()
@@ -102,41 +95,6 @@ data class MusicUiState(
             }
         }
 
-    val filteredLibrarySongs: List<Song>
-        get() {
-            val q = librarySearchQuery.trim()
-            if (q.isEmpty()) return songs
-            return songs.filter {
-                it.title.contains(q, ignoreCase = true) ||
-                    it.artist.contains(q, ignoreCase = true)
-            }
-        }
-
-    val albums: List<AlbumInfo>
-        get() = songs.groupBy { it.albumId to it.artistId }.map { (key, tracks) ->
-            val first = tracks.first()
-            AlbumInfo(
-                id = "${key.first}_${key.second}",
-                title = first.album,
-                artist = first.artist,
-                trackCount = tracks.size,
-                artwork = first.artwork,
-                primarySongId = first.id,
-            )
-        }
-
-    val artists: List<ArtistInfo>
-        get() = songs.groupBy { it.artistId }.map { (artistId, tracks) ->
-            val first = tracks.first()
-            ArtistInfo(
-                id = artistId,
-                name = first.artist,
-                trackCount = tracks.size,
-                artwork = first.artwork,
-                primarySongId = first.id,
-            )
-        }
-
     fun displaySongCount(playlist: Playlist): Int {
         val availableSongIds = songs.mapTo(mutableSetOf()) { it.id }
         return playlist.songIds.count(availableSongIds::contains)
@@ -145,11 +103,79 @@ data class MusicUiState(
 
 class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val appContext = application.applicationContext
-    private val audioPlayer = DeviceAudioPlayer(appContext)
     private var tickerJob: Job? = null
+    private var playbackService: MusicPlaybackService? = null
+    private var pendingPlayback: Pair<List<Song>, Int>? = null
+    private var pendingSeekMillis: Int? = null
+    private var isServiceBound = false
+    private var audioPermissionDenied = false
 
     private val _uiState = MutableStateFlow(MusicUiState())
     val uiState: StateFlow<MusicUiState> = _uiState.asStateFlow()
+
+    private val playbackListener = object : PlaybackListener {
+        override fun onPlaybackChanged(snapshot: PlaybackSnapshot) {
+            val song = snapshot.queue.getOrNull(snapshot.currentIndex)
+            if (song != null && _uiState.value.currentSong?.id != song.id) {
+                MusicRepository.saveLastPlayedSongId(appContext, song.id)
+            }
+            _uiState.update { state ->
+                state.copy(
+                    playbackQueue = snapshot.queue,
+                    currentSong = song ?: state.currentSong,
+                    isPlaying = snapshot.isPlaying,
+                    positionSeconds = (snapshot.positionMillis / 1000)
+                        .coerceAtLeast(0)
+                        .let { position ->
+                            val duration = song?.durationSeconds ?: state.currentSong?.durationSeconds ?: 0
+                            if (duration > 0) position.coerceAtMost(duration) else position
+                        },
+                )
+            }
+            updatePlaybackLoop(snapshot.isPlaying)
+        }
+
+        override fun onPlaybackError(song: Song, exception: Exception) {
+            Log.e(TAG, "Unable to play device audio ${song.uri}.", exception)
+            _uiState.update { state ->
+                if (state.currentSong?.id == song.id) {
+                    state.copy(isPlaying = false, feedbackMessage = currentStrings.trackPlaybackFailed)
+                } else {
+                    state
+                }
+            }
+            updatePlaybackLoop(false)
+        }
+    }
+
+    private val playbackConnection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
+            val serviceBinder = binder as? MusicPlaybackService.LocalBinder ?: return
+            playbackService = serviceBinder.service
+            val service = serviceBinder.service
+            service.setAudioEnabled(_uiState.value.isAudioEnabled)
+            service.setRepeatMode(_uiState.value.repeatMode)
+            service.setShuffleEnabled(_uiState.value.shuffleEnabled)
+            service.addListener(playbackListener)
+            if (audioPermissionDenied) {
+                service.stopPlayback()
+                return
+            }
+            pendingPlayback?.let { (queue, index) ->
+                service.playQueue(queue, index)
+                pendingPlayback = null
+            }
+            pendingSeekMillis?.let(service::seekTo)
+            pendingSeekMillis = null
+        }
+
+        override fun onServiceDisconnected(name: ComponentName?) {
+            playbackService?.removeListener(playbackListener)
+            playbackService = null
+            _uiState.update { it.copy(isPlaying = false) }
+            updatePlaybackLoop(false)
+        }
+    }
 
     init {
         val loadedFavs = MusicRepository.loadFavoriteIds(appContext)
@@ -170,6 +196,14 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 accentTheme = accent,
                 appLanguage = lang,
             )
+        }
+        isServiceBound = appContext.bindService(
+            Intent(appContext, MusicPlaybackService::class.java),
+            playbackConnection,
+            Context.BIND_AUTO_CREATE,
+        )
+        if (!isServiceBound) {
+            Log.e(TAG, "Unable to bind to the media playback service.")
         }
     }
 
@@ -195,16 +229,20 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     fun onAudioPermissionResult(granted: Boolean) {
         if (granted) {
+            audioPermissionDenied = false
             _uiState.update {
                 it.copy(audioPermissionGranted = true, audioLoadError = null)
             }
             loadDeviceSongs()
         } else {
-            audioPlayer.release()
+            audioPermissionDenied = true
+            playbackService?.stopPlayback()
+            pendingPlayback = null
             updatePlaybackLoop(false)
             _uiState.update {
                 it.copy(
                     songs = emptyList(),
+                    playbackQueue = emptyList(),
                     currentSong = null,
                     isPlaying = false,
                     isNowPlayingOpen = false,
@@ -258,7 +296,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
                 if (currentSong == null) {
-                    audioPlayer.release()
+                    playbackService?.stopPlayback()
                     updatePlaybackLoop(false)
                 }
             } catch (exception: SecurityException) {
@@ -312,10 +350,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(isNowPlayingOpen = false) }
     }
 
-    fun updateHomeSearch(query: String) {
-        _uiState.update { it.copy(homeSearchQuery = query) }
-    }
-
     fun toggleLibrarySearch() {
         _uiState.update { state ->
             val next = !state.isLibrarySearchExpanded
@@ -330,24 +364,33 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(librarySearchQuery = query) }
     }
 
-    fun selectLibraryFilter(filter: LibraryFilter) {
-        _uiState.update { it.copy(libraryFilter = filter) }
-    }
-
     fun playSong(
         song: Song,
         contextLabel: String = "On device",
         openPlayer: Boolean = false,
         contextPlaylistId: String? = null,
+        queue: List<Song>? = null,
     ) {
         val previousState = _uiState.value
+        val requestedQueue = queue
+            ?: contextPlaylistId?.let { playlistId ->
+                previousState.playlists.find { it.id == playlistId }?.songIds
+                    ?.mapNotNull { id -> previousState.songs.find { it.id == id } }
+            }
+            ?: previousState.songs
+        val playbackQueue = if (requestedQueue.any { it.id == song.id }) requestedQueue else listOf(song)
+        val songIndex = playbackQueue.indexOfFirst { it.id == song.id }
         val isSame = previousState.currentSong?.id == song.id
         val shouldPlay = if (isSame && !openPlayer) !previousState.isPlaying else true
-        val needsPlayerLoad = !isSame || audioPlayer.currentSongUri != song.uri
+        val serviceQueueIds = playbackService?.currentQueueIds()
+            ?: pendingPlayback?.first?.map(Song::id)
+        val alreadyLoaded = playbackService?.currentSongId() == song.id &&
+            serviceQueueIds == playbackQueue.map(Song::id)
         MusicRepository.saveLastPlayedSongId(appContext, song.id)
         _uiState.update { state ->
             state.copy(
                 currentSong = song,
+                playbackQueue = playbackQueue,
                 currentContextLabel = contextLabel,
                 currentContextPlaylistId = contextPlaylistId,
                 positionSeconds = if (isSame) state.positionSeconds else 0,
@@ -355,21 +398,23 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 isNowPlayingOpen = openPlayer || state.isNowPlayingOpen,
             )
         }
-        if (needsPlayerLoad) {
-            startPlayback(song)
-        } else if (shouldPlay) {
-            audioPlayer.resume()
+        if (!shouldPlay) {
+            playbackService?.pausePlayback()
+            pendingPlayback = null
+        } else if (alreadyLoaded && isSame) {
+            playbackService?.resumePlayback()
         } else {
-            audioPlayer.pause()
+            startPlayback(playbackQueue, songIndex)
         }
         updatePlaybackLoop(shouldPlay)
     }
 
     fun playPlaylist(playlist: Playlist, openPlayer: Boolean = true) {
         val state = _uiState.value
-        val firstSong = playlist.songIds.firstNotNullOfOrNull { id ->
+        val playlistQueue = playlist.songIds.mapNotNull { id ->
             state.songs.find { it.id == id }
         }
+        val firstSong = playlistQueue.firstOrNull()
         if (firstSong == null) {
             _uiState.update { it.copy(feedbackMessage = currentStrings.emptyPlaylist) }
             return
@@ -380,6 +425,18 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             contextLabel = "${s.playlistPrefix} · ${s.playlistTitle(playlist)}",
             openPlayer = openPlayer,
             contextPlaylistId = playlist.id,
+            queue = playlistQueue,
+        )
+    }
+
+    fun playQueueSong(song: Song, openPlayer: Boolean = true) {
+        val state = _uiState.value
+        playSong(
+            song = song,
+            contextLabel = state.currentContextLabel,
+            openPlayer = openPlayer,
+            contextPlaylistId = state.currentContextPlaylistId,
+            queue = state.playbackQueue.ifEmpty { state.songs },
         )
     }
 
@@ -388,13 +445,16 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val song = state.currentSong ?: return
         val next = !state.isPlaying
         if (next) {
-            if (audioPlayer.currentSongUri == song.uri) {
-                audioPlayer.resume()
+            if (playbackService?.currentSongId() == song.id) {
+                playbackService?.resumePlayback()
             } else {
-                startPlayback(song)
+                val queue = state.playbackQueue.ifEmpty { state.songs.ifEmpty { listOf(song) } }
+                val index = queue.indexOfFirst { it.id == song.id }.coerceAtLeast(0)
+                startPlayback(queue, index)
             }
         } else {
-            audioPlayer.pause()
+            playbackService?.pausePlayback()
+            pendingPlayback = null
         }
         _uiState.update { it.copy(isPlaying = next) }
         updatePlaybackLoop(next)
@@ -403,30 +463,23 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun seekTo(seconds: Int) {
         val song = _uiState.value.currentSong ?: return
         val position = seconds.coerceIn(0, song.durationSeconds)
-        audioPlayer.seekTo(position * 1000)
+        val positionMillis = position * 1000
+        playbackService?.seekTo(positionMillis) ?: run { pendingSeekMillis = positionMillis }
         _uiState.update { it.copy(positionSeconds = position) }
     }
 
     fun skipNext() {
         val state = _uiState.value
-        val list = state.songs
-        val currentSong = state.currentSong ?: return
-        if (list.size <= 1) {
-            seekTo(0)
-            return
-        }
-        val nextSong = if (state.shuffleEnabled && list.size > 1) {
-            list.filter { it.id != currentSong.id }.random()
+        if (state.currentSong == null) return
+        val service = playbackService
+        if (service != null) {
+            service.skipNext()
         } else {
-            val idx = list.indexOfFirst { it.id == currentSong.id }.coerceAtLeast(0)
-            list[(idx + 1) % list.size]
+            val queue = state.playbackQueue.ifEmpty { state.songs.ifEmpty { listOfNotNull(state.currentSong) } }
+            if (queue.isEmpty()) return
+            val index = queue.indexOfFirst { it.id == state.currentSong.id }.coerceAtLeast(0)
+            startPlayback(queue, if (index == queue.lastIndex) 0 else index + 1)
         }
-        playSong(
-            nextSong,
-            contextLabel = state.currentContextLabel,
-            openPlayer = state.isNowPlayingOpen,
-            contextPlaylistId = state.currentContextPlaylistId,
-        )
     }
 
     fun skipPrevious() {
@@ -435,25 +488,22 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             seekTo(0)
             return
         }
-        val list = state.songs
-        val currentSong = state.currentSong ?: return
-        if (list.size <= 1) {
-            seekTo(0)
-            return
+        if (state.currentSong == null) return
+        val service = playbackService
+        if (service != null) {
+            service.skipPrevious()
+        } else {
+            val queue = state.playbackQueue.ifEmpty { state.songs.ifEmpty { listOfNotNull(state.currentSong) } }
+            if (queue.isEmpty()) return
+            val index = queue.indexOfFirst { it.id == state.currentSong.id }.coerceAtLeast(0)
+            startPlayback(queue, if (index == 0) queue.lastIndex else index - 1)
         }
-        val idx = list.indexOfFirst { it.id == currentSong.id }.coerceAtLeast(0)
-        val prevSong = list[(idx - 1 + list.size) % list.size]
-        playSong(
-            prevSong,
-            contextLabel = state.currentContextLabel,
-            openPlayer = state.isNowPlayingOpen,
-            contextPlaylistId = state.currentContextPlaylistId,
-        )
     }
 
     fun toggleShuffle() {
         _uiState.update { state ->
             val next = !state.shuffleEnabled
+            playbackService?.setShuffleEnabled(next)
             state.copy(
                 shuffleEnabled = next,
                 feedbackMessage = if (next) "Shuffle enabled" else "Shuffle off",
@@ -473,6 +523,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 RepeatMode.ALL -> "Repeat all"
                 RepeatMode.ONE -> "Repeat current track"
             }
+            playbackService?.setRepeatMode(next)
             state.copy(repeatMode = next, feedbackMessage = msg)
         }
     }
@@ -521,7 +572,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 playlists = updated,
                 showCreatePlaylistDialog = false,
                 activeTab = BottomTab.LIBRARY,
-                libraryFilter = LibraryFilter.PLAYLISTS,
+                isLibrarySearchExpanded = false,
+                librarySearchQuery = "",
                 feedbackMessage = "Created \"$trimmed\"",
             )
         }
@@ -591,7 +643,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     fun toggleAudioOutput() {
         val next = !_uiState.value.isAudioEnabled
-        audioPlayer.setAudioEnabled(next)
+        playbackService?.setAudioEnabled(next)
         _uiState.update {
             it.copy(
                 isAudioEnabled = next,
@@ -671,62 +723,18 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(feedbackMessage = null) }
     }
 
-    private fun startPlayback(song: Song) {
-        audioPlayer.play(
-            song = song,
-            onPrepared = { durationMillis ->
-                val durationSeconds = (durationMillis / 1000).coerceAtLeast(0)
-                _uiState.update { state ->
-                    val currentSong = state.currentSong
-                    if (currentSong?.id != song.id || durationSeconds == 0) {
-                        state
-                    } else {
-                        val updatedSong = currentSong.copy(durationSeconds = durationSeconds)
-                        state.copy(
-                            currentSong = updatedSong,
-                            songs = state.songs.map { if (it.id == updatedSong.id) updatedSong else it },
-                        )
-                    }
-                }
-            },
-            onCompletion = ::onSongCompleted,
-            onError = { exception ->
-                Log.e(TAG, "Unable to play device audio ${song.uri}.", exception)
-                _uiState.update { state ->
-                    if (state.currentSong?.id == song.id) {
-                        state.copy(isPlaying = false, feedbackMessage = currentStrings.trackPlaybackFailed)
-                    } else {
-                        state
-                    }
-                }
-                updatePlaybackLoop(false)
-            },
+    private fun startPlayback(queue: List<Song>, index: Int) {
+        if (queue.isEmpty() || index !in queue.indices) return
+        ContextCompat.startForegroundService(
+            appContext,
+            Intent(appContext, MusicPlaybackService::class.java)
+                .setAction(MusicPlaybackService.ACTION_START),
         )
-    }
-
-    private fun onSongCompleted() {
-        val state = _uiState.value
-        val currentSong = state.currentSong ?: return
-        if (state.repeatMode == RepeatMode.ONE ||
-            state.repeatMode == RepeatMode.ALL && state.songs.size == 1
-        ) {
-            audioPlayer.seekTo(0)
-            audioPlayer.resume()
-            _uiState.update { it.copy(isPlaying = true, positionSeconds = 0) }
-            return
-        }
-
-        val currentIndex = state.songs.indexOfFirst { it.id == currentSong.id }
-        val hasNext = state.repeatMode == RepeatMode.ALL ||
-            state.shuffleEnabled && state.songs.size > 1 ||
-            currentIndex in 0 until state.songs.lastIndex
-        if (hasNext) {
-            skipNext()
+        val service = playbackService
+        if (service == null) {
+            pendingPlayback = queue.toList() to index
         } else {
-            _uiState.update {
-                it.copy(isPlaying = false, positionSeconds = currentSong.durationSeconds)
-            }
-            updatePlaybackLoop(false)
+            service.playQueue(queue, index)
         }
     }
 
@@ -739,7 +747,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                         val state = _uiState.value
                         val song = state.currentSong ?: break
                         if (state.isPlaying) {
-                            val position = audioPlayer.currentPositionMillis() / 1000
+                            val position = (playbackService?.currentPositionMillis() ?: 0) / 1000
                             _uiState.update {
                                 if (it.currentSong?.id == song.id && it.isPlaying) {
                                     it.copy(positionSeconds = position.coerceIn(0, song.durationSeconds))
@@ -752,16 +760,18 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         } else {
-            audioPlayer.pause()
             tickerJob?.cancel()
             tickerJob = null
         }
     }
 
     override fun onCleared() {
-        super.onCleared()
-        audioPlayer.release()
         tickerJob?.cancel()
+        playbackService?.removeListener(playbackListener)
+        if (isServiceBound) {
+            appContext.unbindService(playbackConnection)
+        }
+        super.onCleared()
     }
 
     private companion object {

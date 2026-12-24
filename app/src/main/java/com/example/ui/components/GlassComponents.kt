@@ -388,8 +388,8 @@ fun MiniPlayerBar(
                     .padding(start = 10.dp, end = 6.dp, top = 8.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                ArtworkImage(
-                    artwork = song.artwork,
+                SongArtworkImage(
+                    song = song,
                     contentDescription = song.title,
                     modifier = Modifier
                         .size(44.dp)
@@ -498,8 +498,8 @@ fun TrackRowCard(
                 .padding(start = 10.dp, end = 8.dp, top = 9.dp, bottom = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            ArtworkImage(
-                artwork = song.artwork,
+            SongArtworkImage(
+                song = song,
                 contentDescription = song.title,
                 modifier = Modifier
                     .size(50.dp)

@@ -1,0 +1,499 @@
+package com.example.audio
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.media.MediaDescription
+import android.media.MediaMetadata
+import android.media.session.MediaSession
+import android.media.session.PlaybackState
+import android.os.Binder
+import android.os.Build
+import android.os.IBinder
+import android.os.SystemClock
+import android.util.Log
+import androidx.core.app.ServiceCompat
+import com.example.MainActivity
+import com.example.R
+import com.example.data.AudioArtworkCache
+import com.example.data.RepeatMode
+import com.example.data.Song
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+
+data class PlaybackSnapshot(
+    val queue: List<Song>,
+    val currentIndex: Int,
+    val isPlaying: Boolean,
+    val positionMillis: Int,
+)
+
+interface PlaybackListener {
+    fun onPlaybackChanged(snapshot: PlaybackSnapshot)
+    fun onPlaybackError(song: Song, exception: Exception)
+}
+
+class MusicPlaybackService : Service() {
+    inner class LocalBinder : Binder() {
+        val service: MusicPlaybackService
+            get() = this@MusicPlaybackService
+    }
+
+    private val binder = LocalBinder()
+    private val listeners = linkedSetOf<PlaybackListener>()
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val audioPlayer by lazy { DeviceAudioPlayer(this) }
+    private var mediaSession: MediaSession? = null
+    private var queue: List<Song> = emptyList()
+    private var currentIndex = -1
+    private var isPlaying = false
+    private var repeatMode = RepeatMode.OFF
+    private var shuffleEnabled = false
+    private var audioEnabled = true
+    private var isForeground = false
+
+    override fun onCreate() {
+        super.onCreate()
+        createNotificationChannel()
+        mediaSession = MediaSession(this, SESSION_TAG).apply {
+            setFlags(
+                MediaSession.FLAG_HANDLES_MEDIA_BUTTONS or
+                    MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS,
+            )
+            setCallback(object : MediaSession.Callback() {
+                override fun onPlay() = resumePlayback()
+                override fun onPause() = pausePlayback()
+                override fun onStop() = stopPlayback()
+                override fun onSkipToNext() = skipNext()
+                override fun onSkipToPrevious() = skipPrevious()
+                override fun onSeekTo(pos: Long) = seekTo(pos.toInt())
+                override fun onSkipToQueueItem(id: Long) = playQueueItem(id.toInt())
+                override fun onSetRepeatMode(repeatMode: Int) {
+                    this@MusicPlaybackService.repeatMode = when (repeatMode) {
+                        PlaybackState.REPEAT_MODE_ONE -> RepeatMode.ONE
+                        PlaybackState.REPEAT_MODE_ALL,
+                        PlaybackState.REPEAT_MODE_GROUP,
+                        -> RepeatMode.ALL
+                        else -> RepeatMode.OFF
+                    }
+                    updateSession()
+                }
+
+                override fun onSetShuffleMode(shuffleMode: Int) {
+                    this@MusicPlaybackService.shuffleEnabled =
+                        shuffleMode != PlaybackState.SHUFFLE_MODE_NONE
+                    updateSession()
+                }
+            })
+        }
+    }
+
+    override fun onBind(intent: Intent?): IBinder = binder
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_PLAY_PAUSE -> togglePlayback()
+            ACTION_PREVIOUS -> skipPrevious()
+            ACTION_NEXT -> skipNext()
+            ACTION_START -> {
+                ensureForeground()
+                updateSession()
+            }
+        }
+        return START_NOT_STICKY
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        if (!isPlaying) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            isForeground = false
+            stopSelf()
+        }
+        super.onTaskRemoved(rootIntent)
+    }
+
+    override fun onDestroy() {
+        serviceScope.cancel()
+        audioPlayer.release()
+        mediaSession?.run {
+            isActive = false
+            release()
+        }
+        mediaSession = null
+        super.onDestroy()
+    }
+
+    fun addListener(listener: PlaybackListener) {
+        listeners += listener
+        listener.onPlaybackChanged(snapshot())
+    }
+
+    fun removeListener(listener: PlaybackListener) {
+        listeners -= listener
+    }
+
+    fun currentSongId(): String? = queue.getOrNull(currentIndex)?.id
+
+    fun currentQueueIds(): List<String> = queue.map(Song::id)
+
+    fun currentPositionMillis(): Int = audioPlayer.currentPositionMillis()
+
+    fun playQueue(songs: List<Song>, startIndex: Int) {
+        if (songs.isEmpty()) return
+        queue = songs.toList()
+        currentIndex = startIndex.coerceIn(queue.indices)
+        isPlaying = true
+        ensureForeground()
+        playCurrentSong()
+    }
+
+    fun pausePlayback() {
+        if (currentIndex < 0) return
+        isPlaying = false
+        audioPlayer.pause()
+        updateSession()
+        notifyListeners()
+    }
+
+    fun resumePlayback() {
+        val song = queue.getOrNull(currentIndex) ?: return
+        if (audioPlayer.currentSongUri != song.uri) {
+            isPlaying = true
+            ensureForeground()
+            playCurrentSong()
+            return
+        }
+        isPlaying = true
+        ensureForeground()
+        audioPlayer.resume()
+        updateSession()
+        notifyListeners()
+    }
+
+    fun togglePlayback() {
+        if (isPlaying) pausePlayback() else resumePlayback()
+    }
+
+    fun skipNext() {
+        if (queue.isEmpty()) return
+        if (queue.size == 1) {
+            currentIndex = 0
+        } else if (shuffleEnabled) {
+            currentIndex = (queue.indices.filter { it != currentIndex }).random()
+        } else if (currentIndex < queue.lastIndex) {
+            currentIndex++
+        } else if (repeatMode == RepeatMode.ALL) {
+            currentIndex = 0
+        } else {
+            isPlaying = false
+            audioPlayer.pause()
+            updateSession()
+            notifyListeners()
+            return
+        }
+        isPlaying = true
+        playCurrentSong()
+    }
+
+    fun skipPrevious() {
+        if (queue.isEmpty()) return
+        if (currentPositionMillis() > RESTART_TRACK_THRESHOLD_MILLIS || queue.size == 1) {
+            seekTo(0)
+            if (!isPlaying) resumePlayback()
+            return
+        }
+        currentIndex = if (currentIndex > 0) currentIndex - 1 else queue.lastIndex
+        isPlaying = true
+        playCurrentSong()
+    }
+
+    fun seekTo(positionMillis: Int) {
+        audioPlayer.seekTo(positionMillis.coerceAtLeast(0))
+        updateSession()
+        notifyListeners()
+    }
+
+    fun setAudioEnabled(enabled: Boolean) {
+        audioEnabled = enabled
+        audioPlayer.setAudioEnabled(enabled)
+    }
+
+    fun setRepeatMode(mode: RepeatMode) {
+        repeatMode = mode
+        updateSession()
+    }
+
+    fun setShuffleEnabled(enabled: Boolean) {
+        shuffleEnabled = enabled
+        updateSession()
+    }
+
+    fun stopPlayback() {
+        isPlaying = false
+        audioPlayer.release()
+        queue = emptyList()
+        currentIndex = -1
+        mediaSession?.apply {
+            setMetadata(null)
+        }
+        updateSession()
+        mediaSession?.isActive = false
+        if (isForeground) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            isForeground = false
+        }
+        stopSelf()
+        notifyListeners()
+    }
+
+    private fun playQueueItem(index: Int) {
+        if (index !in queue.indices) return
+        currentIndex = index
+        isPlaying = true
+        playCurrentSong()
+    }
+
+    private fun playCurrentSong() {
+        val song = queue.getOrNull(currentIndex) ?: return
+        ensureForeground()
+        audioPlayer.setAudioEnabled(audioEnabled)
+        audioPlayer.play(
+            song = song,
+            onPrepared = { durationMillis ->
+                val updatedSong = song.copy(durationSeconds = (durationMillis / 1000).coerceAtLeast(0))
+                queue = queue.map { if (it.id == song.id) updatedSong else it }
+                updateMetadata(updatedSong)
+                updateSession()
+                notifyListeners()
+            },
+            onCompletion = ::onSongCompleted,
+            onError = { exception ->
+                Log.e(TAG, "Unable to play device audio ${song.uri}.", exception)
+                isPlaying = false
+                updateSession()
+                notifyListeners()
+                listeners.toList().forEach { it.onPlaybackError(song, exception) }
+            },
+        )
+        updateMetadata(song)
+        updateSession()
+        notifyListeners()
+    }
+
+    private fun onSongCompleted() {
+        when {
+            repeatMode == RepeatMode.ONE -> playCurrentSong()
+            currentIndex < queue.lastIndex -> skipNext()
+            repeatMode == RepeatMode.ALL || shuffleEnabled -> skipNext()
+            else -> {
+                isPlaying = false
+                updateSession()
+                notifyListeners()
+            }
+        }
+    }
+
+    private fun updateMetadata(song: Song) {
+        val baseMetadata = MediaMetadata.Builder()
+            .putString(MediaMetadata.METADATA_KEY_MEDIA_ID, song.id)
+            .putString(MediaMetadata.METADATA_KEY_TITLE, song.title)
+            .putString(MediaMetadata.METADATA_KEY_ARTIST, song.artist)
+            .putString(MediaMetadata.METADATA_KEY_ALBUM, song.album)
+            .putLong(MediaMetadata.METADATA_KEY_DURATION, song.durationSeconds * 1000L)
+            .build()
+        mediaSession?.setMetadata(baseMetadata)
+
+        serviceScope.launch {
+            val artwork = AudioArtworkCache.load(this@MusicPlaybackService, song.uri)
+            if (artwork != null && currentSongId() == song.id) {
+                val metadataWithArtwork = MediaMetadata.Builder(baseMetadata)
+                    .putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, artwork)
+                    .putBitmap(MediaMetadata.METADATA_KEY_ART, artwork)
+                    .build()
+                mediaSession?.setMetadata(metadataWithArtwork)
+                updateNotification()
+            }
+        }
+    }
+
+    private fun updateSession() {
+        val session = mediaSession ?: return
+        val queueItems = queue.mapIndexed { index, song ->
+            val description = MediaDescription.Builder()
+                .setMediaId(song.id)
+                .setTitle(song.title)
+                .setSubtitle(song.artist)
+                .setMediaUri(android.net.Uri.parse(song.uri))
+                .build()
+            MediaSession.QueueItem(description, index.toLong())
+        }
+        session.setQueue(queueItems)
+        session.setQueueTitle(getString(R.string.on_device_queue))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            session.setRepeatMode(
+                when (repeatMode) {
+                    RepeatMode.ONE -> PlaybackState.REPEAT_MODE_ONE
+                    RepeatMode.ALL -> PlaybackState.REPEAT_MODE_ALL
+                    RepeatMode.OFF -> PlaybackState.REPEAT_MODE_NONE
+                },
+            )
+            session.setShuffleMode(
+                if (shuffleEnabled) PlaybackState.SHUFFLE_MODE_ALL else PlaybackState.SHUFFLE_MODE_NONE,
+            )
+        }
+        val actions = PlaybackState.ACTION_PLAY or
+            PlaybackState.ACTION_PAUSE or
+            PlaybackState.ACTION_PLAY_PAUSE or
+            PlaybackState.ACTION_SKIP_TO_NEXT or
+            PlaybackState.ACTION_SKIP_TO_PREVIOUS or
+            PlaybackState.ACTION_SEEK_TO or
+            PlaybackState.ACTION_SKIP_TO_QUEUE_ITEM
+        val playbackState = PlaybackState.Builder()
+            .setActions(actions)
+            .setActiveQueueItemId(currentIndex.toLong())
+            .setState(
+                when {
+                    queue.isEmpty() -> PlaybackState.STATE_STOPPED
+                    isPlaying -> PlaybackState.STATE_PLAYING
+                    else -> PlaybackState.STATE_PAUSED
+                },
+                currentPositionMillis().toLong(),
+                if (isPlaying) 1f else 0f,
+                SystemClock.elapsedRealtime(),
+            )
+            .build()
+        session.setPlaybackState(playbackState)
+        if (queue.isNotEmpty()) session.isActive = true
+        updateNotification()
+    }
+
+    private fun ensureForeground() {
+        if (isForeground) return
+        val serviceType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+        } else {
+            0
+        }
+        ServiceCompat.startForeground(this, NOTIFICATION_ID, buildNotification(), serviceType)
+        isForeground = true
+    }
+
+    private fun updateNotification() {
+        val notification = buildNotification()
+        if (isForeground) {
+            getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification)
+        }
+    }
+
+    private fun buildNotification(): Notification {
+        val song = queue.getOrNull(currentIndex)
+        val playPauseAction = if (isPlaying) {
+            Notification.Action.Builder(
+                android.R.drawable.ic_media_pause,
+                getString(R.string.cd_pause),
+                servicePendingIntent(ACTION_PLAY_PAUSE, REQUEST_PLAY_PAUSE),
+            ).build()
+        } else {
+            Notification.Action.Builder(
+                android.R.drawable.ic_media_play,
+                getString(R.string.cd_play),
+                servicePendingIntent(ACTION_PLAY_PAUSE, REQUEST_PLAY_PAUSE),
+            ).build()
+        }
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(this, CHANNEL_ID)
+        } else {
+            Notification.Builder(this)
+        }
+        val sessionStyle = mediaSession?.sessionToken?.let { token ->
+            Notification.MediaStyle()
+                .setMediaSession(token)
+                .setShowActionsInCompactView(0, 1, 2)
+        }
+        return builder
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle(song?.title ?: getString(R.string.app_name))
+            .setContentText(song?.artist ?: getString(R.string.on_device_queue))
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setOngoing(isPlaying)
+            .setContentIntent(
+                PendingIntent.getActivity(
+                    this,
+                    REQUEST_OPEN_APP,
+                    Intent(this, MainActivity::class.java),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                ),
+            )
+            .addAction(
+                Notification.Action.Builder(
+                    android.R.drawable.ic_media_previous,
+                    getString(R.string.cd_previous),
+                    servicePendingIntent(ACTION_PREVIOUS, REQUEST_PREVIOUS),
+                ).build(),
+            )
+            .addAction(playPauseAction)
+            .addAction(
+                Notification.Action.Builder(
+                    android.R.drawable.ic_media_next,
+                    getString(R.string.cd_next),
+                    servicePendingIntent(ACTION_NEXT, REQUEST_NEXT),
+                ).build(),
+            )
+            .also { if (sessionStyle != null) it.setStyle(sessionStyle) }
+            .build()
+    }
+
+    private fun servicePendingIntent(action: String, requestCode: Int): PendingIntent =
+        PendingIntent.getService(
+            this,
+            requestCode,
+            Intent(this, MusicPlaybackService::class.java).setAction(action),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                getString(R.string.media_playback_channel),
+                NotificationManager.IMPORTANCE_LOW,
+            )
+            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        }
+    }
+
+    private fun notifyListeners() {
+        val current = snapshot()
+        listeners.toList().forEach { it.onPlaybackChanged(current) }
+    }
+
+    private fun snapshot(): PlaybackSnapshot = PlaybackSnapshot(
+        queue = queue,
+        currentIndex = currentIndex,
+        isPlaying = isPlaying,
+        positionMillis = currentPositionMillis(),
+    )
+
+    companion object {
+        const val ACTION_START = "com.example.audio.action.START"
+        private const val ACTION_PLAY_PAUSE = "com.example.audio.action.PLAY_PAUSE"
+        private const val ACTION_PREVIOUS = "com.example.audio.action.PREVIOUS"
+        private const val ACTION_NEXT = "com.example.audio.action.NEXT"
+        private const val CHANNEL_ID = "aerowave_media_playback"
+        private const val NOTIFICATION_ID = 8201
+        private const val REQUEST_OPEN_APP = 1
+        private const val REQUEST_PREVIOUS = 2
+        private const val REQUEST_PLAY_PAUSE = 3
+        private const val REQUEST_NEXT = 4
+        private const val RESTART_TRACK_THRESHOLD_MILLIS = 4_000
+        private const val SESSION_TAG = "AeroWavePlayback"
+        private const val TAG = "MusicPlaybackService"
+    }
+}

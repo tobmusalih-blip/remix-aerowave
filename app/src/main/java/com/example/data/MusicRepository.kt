@@ -77,8 +77,6 @@ object MusicRepository {
             MediaStore.Audio.Media.ARTIST,
             MediaStore.Audio.Media.ALBUM,
             MediaStore.Audio.Media.DURATION,
-            MediaStore.Audio.Media.ALBUM_ID,
-            MediaStore.Audio.Media.ARTIST_ID,
         )
         val sortOrder = "${MediaStore.Audio.Media.DATE_ADDED} DESC, ${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
         val cursor = context.contentResolver.query(
@@ -96,9 +94,6 @@ object MusicRepository {
             val artistColumn = result.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
             val albumColumn = result.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
             val durationColumn = result.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
-            val albumIdColumn = result.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
-            val artistIdColumn = result.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST_ID)
-
             buildList {
                 while (result.moveToNext()) {
                     val mediaId = result.getLong(idColumn)
@@ -121,8 +116,6 @@ object MusicRepository {
                             artist = result.getString(artistColumn)?.takeIf(String::isNotBlank) ?: "Unknown artist",
                             album = result.getString(albumColumn)?.takeIf(String::isNotBlank) ?: "Unknown album",
                             durationSeconds = durationSeconds,
-                            albumId = result.getLong(albumIdColumn).toString(),
-                            artistId = result.getLong(artistIdColumn).toString(),
                         ),
                     )
                 }

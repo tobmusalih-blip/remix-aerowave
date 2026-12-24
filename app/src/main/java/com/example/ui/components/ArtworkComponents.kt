@@ -9,7 +9,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -20,13 +25,17 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.AudioArtworkCache
 import com.example.data.ArtworkType
+import com.example.data.Song
 import com.example.ui.theme.AeroTheme
 import com.example.ui.theme.AvatarHair
 import com.example.ui.theme.AvatarShirt
@@ -59,13 +68,21 @@ fun ArtworkImage(
     contentDescription: String,
     modifier: Modifier = Modifier,
 ) {
+    val p = AeroTheme.palette
     when (artwork) {
-        ArtworkType.DEFAULT -> Image(
-            painter = painterResource(id = R.drawable.ic_app_foreground),
-            contentDescription = contentDescription,
-            contentScale = ContentScale.Crop,
-            modifier = modifier,
-        )
+        ArtworkType.DEFAULT -> Box(
+            modifier = modifier.background(
+                Brush.linearGradient(listOf(p.accentPrimary, p.accentSecondary)),
+            ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Headphones,
+                contentDescription = contentDescription,
+                tint = Color.White,
+                modifier = Modifier.fillMaxSize(0.48f),
+            )
+        }
 
         ArtworkType.DREAMY_ESCAPE -> Image(
             painter = painterResource(id = R.drawable.img_dreamy_escape),
@@ -296,6 +313,33 @@ fun ArtworkImage(
             }
             drawPath(path = bolt, color = OnImageWhite.copy(alpha = 0.95f))
         }
+    }
+}
+
+@Composable
+fun SongArtworkImage(
+    song: Song,
+    contentDescription: String,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val bitmap by produceState<android.graphics.Bitmap?>(initialValue = null, key1 = song.uri) {
+        value = AudioArtworkCache.load(context, song.uri)
+    }
+    val artworkBitmap = bitmap
+    if (artworkBitmap != null) {
+        Image(
+            bitmap = artworkBitmap.asImageBitmap(),
+            contentDescription = contentDescription,
+            contentScale = ContentScale.Crop,
+            modifier = modifier,
+        )
+    } else {
+        ArtworkImage(
+            artwork = ArtworkType.DEFAULT,
+            contentDescription = contentDescription,
+            modifier = modifier,
+        )
     }
 }
 
