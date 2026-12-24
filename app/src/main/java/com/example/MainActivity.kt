@@ -159,8 +159,24 @@ fun AeroWaveApp(
                         onRequestAudioPermission = requestAudioPermission,
                         onOpenAppSettings = openAppSettings,
                         onRetryAudioScan = viewModel::loadDeviceSongs,
-                        onTrackClick = { song -> viewModel.playQueueSong(song) },
-                        onTrackPlayClick = { song -> viewModel.playQueueSong(song, openPlayer = false) },
+                        onTrackClick = { song ->
+                            viewModel.playSong(
+                                song = song,
+                                contextLabel = s.libraryPrefix,
+                                openPlayer = true,
+                                queue = uiState.songs,
+                            )
+                        },
+                        onTrackPlayClick = { song ->
+                            viewModel.playSong(
+                                song = song,
+                                contextLabel = s.libraryPrefix,
+                                queue = uiState.songs,
+                            )
+                        },
+                        onPreviousClick = viewModel::skipPrevious,
+                        onNextClick = viewModel::skipNext,
+                        onFavoriteClick = { song -> viewModel.toggleFavorite(song.id) },
                     )
 
                     BottomTab.EXPLORE -> ExploreScreen(
