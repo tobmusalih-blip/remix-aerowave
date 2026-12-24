@@ -75,22 +75,6 @@ class MusicPlaybackService : Service() {
                 override fun onSkipToPrevious() = skipPrevious()
                 override fun onSeekTo(pos: Long) = seekTo(pos.toInt())
                 override fun onSkipToQueueItem(id: Long) = playQueueItem(id.toInt())
-                override fun onSetRepeatMode(repeatMode: Int) {
-                    this@MusicPlaybackService.repeatMode = when (repeatMode) {
-                        PlaybackState.REPEAT_MODE_ONE -> RepeatMode.ONE
-                        PlaybackState.REPEAT_MODE_ALL,
-                        PlaybackState.REPEAT_MODE_GROUP,
-                        -> RepeatMode.ALL
-                        else -> RepeatMode.OFF
-                    }
-                    updateSession()
-                }
-
-                override fun onSetShuffleMode(shuffleMode: Int) {
-                    this@MusicPlaybackService.shuffleEnabled =
-                        shuffleMode != PlaybackState.SHUFFLE_MODE_NONE
-                    updateSession()
-                }
             })
         }
     }
@@ -336,18 +320,6 @@ class MusicPlaybackService : Service() {
         }
         session.setQueue(queueItems)
         session.setQueueTitle(getString(R.string.on_device_queue))
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            session.setRepeatMode(
-                when (repeatMode) {
-                    RepeatMode.ONE -> PlaybackState.REPEAT_MODE_ONE
-                    RepeatMode.ALL -> PlaybackState.REPEAT_MODE_ALL
-                    RepeatMode.OFF -> PlaybackState.REPEAT_MODE_NONE
-                },
-            )
-            session.setShuffleMode(
-                if (shuffleEnabled) PlaybackState.SHUFFLE_MODE_ALL else PlaybackState.SHUFFLE_MODE_NONE,
-            )
-        }
         val actions = PlaybackState.ACTION_PLAY or
             PlaybackState.ACTION_PAUSE or
             PlaybackState.ACTION_PLAY_PAUSE or
