@@ -384,11 +384,33 @@ class MusicPlaybackService : Service() {
     }
 
     private fun reportPlaybackFailure(song: Song, exception: Exception) {
-        Log.e(TAG, "Unable to play device audio ${song.uri}.", exception)
+        val mimeType = resolveAudioMimeType(song.uri)
+        Log.e(TAG, "Unable to play device audio uri=${song.uri}, mimeType=${mimeType ?: "unknown"}.", exception)
         isPlaying = false
         updateSession()
         notifyListeners()
         listeners.toList().forEach { it.onPlaybackError(song, exception) }
+    }
+
+    private fun resolveAudioMimeType(uriString: String): String? {
+        val mediaUri = try {
+            AudioMediaUri.parse(uriString)
+        } catch (exception: IllegalArgumentException) {
+            Log.w(TAG, "Cannot resolve MIME type for invalid audio URI $uriString.", exception)
+            return null
+        }
+        return try {
+            contentResolver.getType(mediaUri)
+        } catch (exception: SecurityException) {
+            Log.w(TAG, "Permission denied while resolving MIME type for $mediaUri.", exception)
+            null
+        } catch (exception: IllegalArgumentException) {
+            Log.w(TAG, "Invalid audio URI while resolving MIME type: $mediaUri.", exception)
+            null
+        } catch (exception: IllegalStateException) {
+            Log.w(TAG, "Unable to resolve MIME type for $mediaUri.", exception)
+            null
+        }
     }
 
     private fun updateNotification() {
