@@ -136,37 +136,45 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         override fun onPlaybackError(song: Song, exception: Exception) {
-            Log.e(TAG, "Unable to play device audio ${song.uri}.", exception)
-            _uiState.update { state ->
-                if (state.currentSong?.id == song.id) {
-                    state.copy(isPlaying = false, feedbackMessage = currentStrings.trackPlaybackFailed)
-                } else {
-                    state
-                }
-            }
-            updatePlaybackLoop(false)
+            reportPlaybackError(song, exception)
         }
     }
 
     private val playbackConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
-            val serviceBinder = binder as? MusicPlaybackService.LocalBinder ?: return
-            playbackService = serviceBinder.service
-            val service = serviceBinder.service
-            service.setAudioEnabled(_uiState.value.isAudioEnabled)
-            service.setRepeatMode(_uiState.value.repeatMode)
-            service.setShuffleEnabled(_uiState.value.shuffleEnabled)
-            service.addListener(playbackListener)
-            if (audioPermissionDenied) {
-                service.stopPlayback()
+            val serviceBinder = binder as? MusicPlaybackService.LocalBinder
+            if (serviceBinder == null) {
+                Log.e(TAG, "Playback service returned an unexpected binder.")
+                val pendingSong = pendingPlayback?.let { (queue, index) -> queue.getOrNull(index) }
+                pendingPlayback = null
+                unbindPlaybackService()
+                pendingSong?.let {
+                    reportPlaybackError(it, IllegalStateException("Invalid playback service binder."))
+                }
                 return
             }
-            pendingPlayback?.let { (queue, index) ->
-                service.playQueue(queue, index)
-                pendingPlayback = null
+            playbackService = serviceBinder.service
+            val service = serviceBinder.service
+            try {
+                service.setAudioEnabled(_uiState.value.isAudioEnabled)
+                service.setRepeatMode(_uiState.value.repeatMode)
+                service.setShuffleEnabled(_uiState.value.shuffleEnabled)
+                service.addListener(playbackListener)
+                if (audioPermissionDenied) {
+                    service.stopPlayback()
+                    return
+                }
+                pendingPlayback?.let { (queue, index) ->
+                    service.playQueue(queue, index)
+                    pendingPlayback = null
+                }
+                pendingSeekMillis?.let(service::seekTo)
+                pendingSeekMillis = null
+            } catch (exception: SecurityException) {
+                handleServiceConnectionFailure(service, exception)
+            } catch (exception: IllegalStateException) {
+                handleServiceConnectionFailure(service, exception)
             }
-            pendingSeekMillis?.let(service::seekTo)
-            pendingSeekMillis = null
         }
 
         override fun onServiceDisconnected(name: ComponentName?) {
@@ -197,14 +205,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 appLanguage = lang,
             )
         }
-        isServiceBound = appContext.bindService(
-            Intent(appContext, MusicPlaybackService::class.java),
-            playbackConnection,
-            Context.BIND_AUTO_CREATE,
-        )
-        if (!isServiceBound) {
-            Log.e(TAG, "Unable to bind to the media playback service.")
-        }
+        bindPlaybackService()
     }
 
     private val currentStrings: AppStrings
@@ -725,17 +726,91 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun startPlayback(queue: List<Song>, index: Int) {
         if (queue.isEmpty() || index !in queue.indices) return
-        ContextCompat.startForegroundService(
-            appContext,
-            Intent(appContext, MusicPlaybackService::class.java)
-                .setAction(MusicPlaybackService.ACTION_START),
-        )
-        val service = playbackService
-        if (service == null) {
-            pendingPlayback = queue.toList() to index
-        } else {
-            service.playQueue(queue, index)
+        if (!bindPlaybackService()) {
+            reportPlaybackError(queue[index], IllegalStateException("Unable to bind to the playback service."))
+            return
         }
+
+        pendingPlayback = queue.toList() to index
+        try {
+            ContextCompat.startForegroundService(
+                appContext,
+                Intent(appContext, MusicPlaybackService::class.java)
+                    .setAction(MusicPlaybackService.ACTION_START),
+            )
+            playbackService?.let { service ->
+                service.playQueue(queue, index)
+                pendingPlayback = null
+            }
+        } catch (exception: SecurityException) {
+            pendingPlayback = null
+            reportPlaybackError(queue[index], exception)
+        } catch (exception: IllegalStateException) {
+            pendingPlayback = null
+            reportPlaybackError(queue[index], exception)
+        }
+    }
+
+    private fun bindPlaybackService(): Boolean {
+        if (isServiceBound) return true
+        return try {
+            isServiceBound = appContext.bindService(
+                Intent(appContext, MusicPlaybackService::class.java),
+                playbackConnection,
+                Context.BIND_AUTO_CREATE,
+            )
+            if (!isServiceBound) {
+                Log.e(TAG, "Unable to bind to the media playback service.")
+            }
+            isServiceBound
+        } catch (exception: SecurityException) {
+            Log.e(TAG, "Permission denied while binding to the media playback service.", exception)
+            false
+        } catch (exception: IllegalStateException) {
+            Log.e(TAG, "Unable to bind to the media playback service in the current state.", exception)
+            false
+        }
+    }
+
+    private fun handleServiceConnectionFailure(
+        service: MusicPlaybackService,
+        exception: Exception,
+    ) {
+        service.removeListener(playbackListener)
+        playbackService = null
+        val pendingSong = pendingPlayback?.let { (queue, index) -> queue.getOrNull(index) }
+        pendingPlayback = null
+        unbindPlaybackService()
+        if (pendingSong != null) {
+            reportPlaybackError(pendingSong, exception)
+        } else {
+            Log.e(TAG, "Unable to initialize the media playback service.", exception)
+            _uiState.update { it.copy(isPlaying = false, feedbackMessage = currentStrings.trackPlaybackFailed) }
+            updatePlaybackLoop(false)
+        }
+    }
+
+    private fun unbindPlaybackService() {
+        if (!isServiceBound) return
+        try {
+            appContext.unbindService(playbackConnection)
+        } catch (exception: IllegalArgumentException) {
+            Log.e(TAG, "Playback service connection was already unbound.", exception)
+        } finally {
+            isServiceBound = false
+        }
+    }
+
+    private fun reportPlaybackError(song: Song, exception: Exception) {
+        Log.e(TAG, "Unable to play device audio ${song.uri}.", exception)
+        val isCurrentSong = _uiState.value.currentSong?.id == song.id
+        _uiState.update { state ->
+            state.copy(
+                isPlaying = if (isCurrentSong) false else state.isPlaying,
+                feedbackMessage = currentStrings.trackPlaybackFailed,
+            )
+        }
+        updatePlaybackLoop(_uiState.value.isPlaying)
     }
 
     private fun updatePlaybackLoop(playing: Boolean) {

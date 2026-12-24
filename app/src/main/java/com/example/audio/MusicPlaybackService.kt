@@ -20,6 +20,7 @@ import androidx.core.app.ServiceCompat
 import com.example.MainActivity
 import com.example.R
 import com.example.data.AudioArtworkCache
+import com.example.data.AudioMediaUri
 import com.example.data.RepeatMode
 import com.example.data.Song
 import kotlinx.coroutines.CoroutineScope
@@ -87,8 +88,11 @@ class MusicPlaybackService : Service() {
             ACTION_PREVIOUS -> skipPrevious()
             ACTION_NEXT -> skipNext()
             ACTION_START -> {
-                ensureForeground()
-                updateSession()
+                if (ensureForeground()) {
+                    updateSession()
+                } else {
+                    stopSelf(startId)
+                }
             }
         }
         return START_NOT_STICKY
@@ -131,10 +135,17 @@ class MusicPlaybackService : Service() {
 
     fun playQueue(songs: List<Song>, startIndex: Int) {
         if (songs.isEmpty()) return
+        val safeIndex = startIndex.coerceIn(songs.indices)
+        val selectedSong = songs[safeIndex]
+        try {
+            AudioMediaUri.parse(selectedSong.uri)
+        } catch (exception: IllegalArgumentException) {
+            reportPlaybackFailure(selectedSong, exception)
+            return
+        }
         queue = songs.toList()
-        currentIndex = startIndex.coerceIn(queue.indices)
+        currentIndex = safeIndex
         isPlaying = true
-        ensureForeground()
         playCurrentSong()
     }
 
@@ -150,12 +161,11 @@ class MusicPlaybackService : Service() {
         val song = queue.getOrNull(currentIndex) ?: return
         if (audioPlayer.currentSongUri != song.uri) {
             isPlaying = true
-            ensureForeground()
             playCurrentSong()
             return
         }
+        if (!ensureForeground(song)) return
         isPlaying = true
-        ensureForeground()
         audioPlayer.resume()
         updateSession()
         notifyListeners()
@@ -246,7 +256,7 @@ class MusicPlaybackService : Service() {
 
     private fun playCurrentSong() {
         val song = queue.getOrNull(currentIndex) ?: return
-        ensureForeground()
+        if (!ensureForeground(song)) return
         audioPlayer.setAudioEnabled(audioEnabled)
         audioPlayer.play(
             song = song,
@@ -259,11 +269,7 @@ class MusicPlaybackService : Service() {
             },
             onCompletion = ::onSongCompleted,
             onError = { exception ->
-                Log.e(TAG, "Unable to play device audio ${song.uri}.", exception)
-                isPlaying = false
-                updateSession()
-                notifyListeners()
-                listeners.toList().forEach { it.onPlaybackError(song, exception) }
+                reportPlaybackFailure(song, exception)
             },
         )
         updateMetadata(song)
@@ -346,15 +352,43 @@ class MusicPlaybackService : Service() {
         updateNotification()
     }
 
-    private fun ensureForeground() {
-        if (isForeground) return
+    private fun ensureForeground(song: Song? = queue.getOrNull(currentIndex)): Boolean {
+        if (isForeground) return true
         val serviceType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
         } else {
             0
         }
-        ServiceCompat.startForeground(this, NOTIFICATION_ID, buildNotification(), serviceType)
-        isForeground = true
+        return try {
+            createNotificationChannel()
+            ServiceCompat.startForeground(this, NOTIFICATION_ID, buildNotification(), serviceType)
+            isForeground = true
+            true
+        } catch (exception: SecurityException) {
+            reportForegroundStartFailure(song, exception)
+            false
+        } catch (exception: IllegalStateException) {
+            reportForegroundStartFailure(song, exception)
+            false
+        }
+    }
+
+    private fun reportForegroundStartFailure(song: Song?, exception: Exception) {
+        isPlaying = false
+        if (song != null) {
+            reportPlaybackFailure(song, exception)
+        } else {
+            Log.e(TAG, "Unable to start the media playback foreground service.", exception)
+            notifyListeners()
+        }
+    }
+
+    private fun reportPlaybackFailure(song: Song, exception: Exception) {
+        Log.e(TAG, "Unable to play device audio ${song.uri}.", exception)
+        isPlaying = false
+        updateSession()
+        notifyListeners()
+        listeners.toList().forEach { it.onPlaybackError(song, exception) }
     }
 
     private fun updateNotification() {
@@ -390,7 +424,7 @@ class MusicPlaybackService : Service() {
                 .setShowActionsInCompactView(0, 1, 2)
         }
         return builder
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_media_notification)
             .setContentTitle(song?.title ?: getString(R.string.app_name))
             .setContentText(song?.artist ?: getString(R.string.on_device_queue))
             .setVisibility(Notification.VISIBILITY_PUBLIC)

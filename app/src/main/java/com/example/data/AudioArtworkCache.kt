@@ -4,7 +4,6 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
-import android.net.Uri
 import android.util.Log
 import android.util.LruCache
 import kotlinx.coroutines.Dispatchers
@@ -25,7 +24,7 @@ object AudioArtworkCache {
         val retriever = MediaMetadataRetriever()
         var cacheMissingArtwork = true
         val imageBytes = try {
-            retriever.setDataSource(context.applicationContext, Uri.parse(mediaUri))
+            retriever.setDataSource(context.applicationContext, AudioMediaUri.parse(mediaUri))
             retriever.embeddedPicture
         } catch (exception: IOException) {
             cacheMissingArtwork = false
@@ -44,10 +43,21 @@ object AudioArtworkCache {
             Log.w(TAG, "Media metadata retriever failed for $mediaUri.", exception)
             null
         } finally {
-            retriever.release()
+            try {
+                retriever.release()
+            } catch (exception: IllegalStateException) {
+                cacheMissingArtwork = false
+                Log.w(TAG, "Unable to release metadata retriever for $mediaUri.", exception)
+            }
         }
 
-        val bitmap = imageBytes?.let(::decodeArtwork)
+        val bitmap = try {
+            imageBytes?.let(::decodeArtwork)
+        } catch (exception: IllegalArgumentException) {
+            cacheMissingArtwork = false
+            Log.w(TAG, "Unable to decode embedded artwork for $mediaUri.", exception)
+            null
+        }
         if (bitmap == null) {
             if (cacheMissingArtwork) missingArtworkCache.put(mediaUri, true)
         } else {
