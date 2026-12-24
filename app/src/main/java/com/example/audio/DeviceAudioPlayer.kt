@@ -27,6 +27,7 @@ class DeviceAudioPlayer(context: Context) {
         onPrepared: (Int) -> Unit,
         onCompletion: () -> Unit,
         onError: (Exception) -> Unit,
+        playWhenReady: Boolean = true,
     ) {
         release()
         val player = try {
@@ -39,7 +40,7 @@ class DeviceAudioPlayer(context: Context) {
             return
         }
         mediaPlayer = player
-        playWhenReady = true
+        this.playWhenReady = playWhenReady
         isPrepared = false
         pendingSeekMillis = 0
         playbackError = onError
@@ -63,7 +64,7 @@ class DeviceAudioPlayer(context: Context) {
                         pendingSeekMillis = 0
                     }
                     applyVolume(preparedPlayer)
-                    if (playWhenReady) preparedPlayer.start()
+                    if (this.playWhenReady) preparedPlayer.start()
                     onPrepared(preparedPlayer.duration)
                 } catch (exception: IllegalArgumentException) {
                     fail(preparedPlayer, exception, onError)

@@ -106,6 +106,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private var tickerJob: Job? = null
     private var playbackService: MusicPlaybackService? = null
     private var pendingPlayback: Pair<List<Song>, Int>? = null
+    private var pendingPlaybackPlayWhenReady = true
     private var pendingSeekMillis: Int? = null
     private var isServiceBound = false
     private var audioPermissionDenied = false
@@ -165,8 +166,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     return
                 }
                 pendingPlayback?.let { (queue, index) ->
-                    service.playQueue(queue, index)
+                    service.playQueue(queue, index, pendingPlaybackPlayWhenReady)
                     pendingPlayback = null
+                    pendingPlaybackPlayWhenReady = true
                 }
                 pendingSeekMillis?.let(service::seekTo)
                 pendingSeekMillis = null
@@ -470,35 +472,40 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun skipNext() {
-        val state = _uiState.value
-        if (state.currentSong == null) return
-        val service = playbackService
-        if (service != null) {
-            service.skipNext()
-        } else {
-            val queue = state.playbackQueue.ifEmpty { state.songs.ifEmpty { listOfNotNull(state.currentSong) } }
-            if (queue.isEmpty()) return
-            val index = queue.indexOfFirst { it.id == state.currentSong.id }.coerceAtLeast(0)
-            startPlayback(queue, if (index == queue.lastIndex) 0 else index + 1)
-        }
+        skipInQueue(forward = true)
     }
 
     fun skipPrevious() {
+        skipInQueue(forward = false)
+    }
+
+    private fun skipInQueue(forward: Boolean) {
         val state = _uiState.value
-        if (state.positionSeconds > 4) {
-            seekTo(0)
-            return
-        }
-        if (state.currentSong == null) return
+        val currentSong = state.currentSong ?: return
+        val queue = state.playbackQueue.ifEmpty { state.songs.ifEmpty { listOf(currentSong) } }
         val service = playbackService
         if (service != null) {
-            service.skipPrevious()
-        } else {
-            val queue = state.playbackQueue.ifEmpty { state.songs.ifEmpty { listOfNotNull(state.currentSong) } }
-            if (queue.isEmpty()) return
-            val index = queue.indexOfFirst { it.id == state.currentSong.id }.coerceAtLeast(0)
-            startPlayback(queue, if (index == 0) queue.lastIndex else index - 1)
+            if (forward) service.skipNext() else service.skipPrevious()
+            return
         }
+
+        val currentIndex = queue.indexOfFirst { it.id == currentSong.id }
+        val targetIndex = when {
+            currentIndex < 0 -> if (forward) 0 else queue.lastIndex
+            forward -> (currentIndex + 1) % queue.size
+            else -> (currentIndex - 1 + queue.size) % queue.size
+        }
+        val playWhenReady = state.isPlaying
+        _uiState.update {
+            it.copy(
+                currentSong = queue[targetIndex],
+                playbackQueue = queue,
+                positionSeconds = 0,
+                isPlaying = playWhenReady,
+            )
+        }
+        startPlayback(queue, targetIndex, playWhenReady)
+        updatePlaybackLoop(playWhenReady)
     }
 
     fun toggleShuffle() {
@@ -724,7 +731,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(feedbackMessage = null) }
     }
 
-    private fun startPlayback(queue: List<Song>, index: Int) {
+    private fun startPlayback(queue: List<Song>, index: Int, playWhenReady: Boolean = true) {
         if (queue.isEmpty() || index !in queue.indices) return
         if (!bindPlaybackService()) {
             reportPlaybackError(queue[index], IllegalStateException("Unable to bind to the playback service."))
@@ -732,6 +739,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         pendingPlayback = queue.toList() to index
+        pendingPlaybackPlayWhenReady = playWhenReady
         try {
             ContextCompat.startForegroundService(
                 appContext,
@@ -739,14 +747,17 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     .setAction(MusicPlaybackService.ACTION_START),
             )
             playbackService?.let { service ->
-                service.playQueue(queue, index)
+                service.playQueue(queue, index, playWhenReady)
                 pendingPlayback = null
+                pendingPlaybackPlayWhenReady = true
             }
         } catch (exception: SecurityException) {
             pendingPlayback = null
+            pendingPlaybackPlayWhenReady = true
             reportPlaybackError(queue[index], exception)
         } catch (exception: IllegalStateException) {
             pendingPlayback = null
+            pendingPlaybackPlayWhenReady = true
             reportPlaybackError(queue[index], exception)
         }
     }

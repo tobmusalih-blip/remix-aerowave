@@ -59,6 +59,7 @@ class MusicPlaybackService : Service() {
     private var shuffleEnabled = false
     private var audioEnabled = true
     private var isForeground = false
+    private var lastSkipActionAtMillis: Long? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -133,7 +134,7 @@ class MusicPlaybackService : Service() {
 
     fun currentPositionMillis(): Int = audioPlayer.currentPositionMillis()
 
-    fun playQueue(songs: List<Song>, startIndex: Int) {
+    fun playQueue(songs: List<Song>, startIndex: Int, playWhenReady: Boolean = true) {
         if (songs.isEmpty()) return
         val safeIndex = startIndex.coerceIn(songs.indices)
         val selectedSong = songs[safeIndex]
@@ -145,7 +146,7 @@ class MusicPlaybackService : Service() {
         }
         queue = songs.toList()
         currentIndex = safeIndex
-        isPlaying = true
+        isPlaying = playWhenReady
         playCurrentSong()
     }
 
@@ -176,36 +177,37 @@ class MusicPlaybackService : Service() {
     }
 
     fun skipNext() {
+        if (queue.isEmpty() || !acceptSkipAction()) return
+        advanceToNext()
+    }
+
+    private fun advanceToNext() {
         if (queue.isEmpty()) return
-        if (queue.size == 1) {
-            currentIndex = 0
-        } else if (shuffleEnabled) {
-            currentIndex = (queue.indices.filter { it != currentIndex }).random()
-        } else if (currentIndex < queue.lastIndex) {
-            currentIndex++
-        } else if (repeatMode == RepeatMode.ALL) {
-            currentIndex = 0
-        } else {
-            isPlaying = false
-            audioPlayer.pause()
-            updateSession()
-            notifyListeners()
-            return
+        currentIndex = when {
+            currentIndex !in queue.indices -> 0
+            queue.size == 1 -> 0
+            shuffleEnabled -> queue.indices.filter { it != currentIndex }.random()
+            else -> (currentIndex + 1) % queue.size
         }
-        isPlaying = true
         playCurrentSong()
     }
 
     fun skipPrevious() {
-        if (queue.isEmpty()) return
-        if (currentPositionMillis() > RESTART_TRACK_THRESHOLD_MILLIS || queue.size == 1) {
-            seekTo(0)
-            if (!isPlaying) resumePlayback()
-            return
+        if (queue.isEmpty() || !acceptSkipAction()) return
+        currentIndex = when {
+            currentIndex !in queue.indices -> queue.lastIndex
+            currentIndex == 0 -> queue.lastIndex
+            else -> currentIndex - 1
         }
-        currentIndex = if (currentIndex > 0) currentIndex - 1 else queue.lastIndex
-        isPlaying = true
         playCurrentSong()
+    }
+
+    private fun acceptSkipAction(): Boolean {
+        val now = SystemClock.elapsedRealtime()
+        val previous = lastSkipActionAtMillis
+        if (previous != null && now - previous < SKIP_DEBOUNCE_MILLIS) return false
+        lastSkipActionAtMillis = now
+        return true
     }
 
     fun seekTo(positionMillis: Int) {
@@ -271,6 +273,7 @@ class MusicPlaybackService : Service() {
             onError = { exception ->
                 reportPlaybackFailure(song, exception)
             },
+            playWhenReady = isPlaying,
         )
         updateMetadata(song)
         updateSession()
@@ -280,8 +283,8 @@ class MusicPlaybackService : Service() {
     private fun onSongCompleted() {
         when {
             repeatMode == RepeatMode.ONE -> playCurrentSong()
-            currentIndex < queue.lastIndex -> skipNext()
-            repeatMode == RepeatMode.ALL || shuffleEnabled -> skipNext()
+            currentIndex < queue.lastIndex -> advanceToNext()
+            repeatMode == RepeatMode.ALL || shuffleEnabled -> advanceToNext()
             else -> {
                 isPlaying = false
                 updateSession()
@@ -520,7 +523,7 @@ class MusicPlaybackService : Service() {
         private const val REQUEST_PREVIOUS = 2
         private const val REQUEST_PLAY_PAUSE = 3
         private const val REQUEST_NEXT = 4
-        private const val RESTART_TRACK_THRESHOLD_MILLIS = 4_000
+        private const val SKIP_DEBOUNCE_MILLIS = 250L
         private const val SESSION_TAG = "AeroWavePlayback"
         private const val TAG = "MusicPlaybackService"
     }
