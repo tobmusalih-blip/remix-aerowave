@@ -1,0 +1,8 @@
+{
+  "name": "Remix AeroWave",
+  "description": "A frosted glassmorphism music streaming app with soft lavender gradients, interactive playback, library management, equalizer, and explore views.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

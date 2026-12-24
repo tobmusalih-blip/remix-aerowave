@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="aero_periwinkle">#FFA7B5F8</color>
+    <color name="aero_lavender">#FFC9B6F5</color>
+    <color name="aero_pink">#FFE6C7F2</color>
+    <color name="aero_sky">#FF8EA8F5</color>
+    <color name="aero_violet">#FF7C6CF0</color>
+    <color name="aero_magenta">#FFE58AC9</color>
+    <color name="white">#FFFFFFFF</color>
+    <color name="black">#FF000000</color>
+</resources>
