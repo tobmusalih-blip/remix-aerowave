@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -183,7 +182,7 @@ fun EqualizerBottomSheet(
     onSelectPreset: (String) -> Unit,
     onUpdateBand: (Int, Float) -> Unit,
     onToggleBassBoost: () -> Unit,
-    onToggleSynthAudio: () -> Unit,
+    onToggleAudioOutput: () -> Unit,
 ) {
     val p = AeroTheme.palette
     val s = AeroStrings.current
@@ -249,13 +248,13 @@ fun EqualizerBottomSheet(
                     Spacer(modifier = Modifier.height(8.dp))
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Icon(if (uiState.isSynthAudioEnabled) Icons.Rounded.VolumeUp else Icons.Rounded.VolumeOff, contentDescription = null, tint = p.accentPrimary, modifier = Modifier.size(20.dp))
+                            Icon(if (uiState.isAudioEnabled) Icons.Rounded.VolumeUp else Icons.Rounded.VolumeOff, contentDescription = null, tint = p.accentPrimary, modifier = Modifier.size(20.dp))
                             Column {
-                                Text(s.ambientSynth, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold, color = p.textPrimary))
-                                Text(s.ambientSynthSub, style = MaterialTheme.typography.bodySmall.copy(color = p.textSecondary))
+                                Text(s.audioOutput, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold, color = p.textPrimary))
+                                Text(s.audioOutputSub, style = MaterialTheme.typography.bodySmall.copy(color = p.textSecondary))
                             }
                         }
-                        Switch(checked = uiState.isSynthAudioEnabled, onCheckedChange = { onToggleSynthAudio() }, colors = SwitchDefaults.colors(checkedTrackColor = p.accentSecondary))
+                        Switch(checked = uiState.isAudioEnabled, onCheckedChange = { onToggleAudioOutput() }, colors = SwitchDefaults.colors(checkedTrackColor = p.accentSecondary))
                     }
                 }
             }
@@ -267,6 +266,7 @@ fun EqualizerBottomSheet(
 @Composable
 fun QueueLyricsBottomSheet(
     uiState: MusicUiState,
+    currentSong: Song,
     onDismiss: () -> Unit,
     onSelectSong: (Song) -> Unit,
 ) {
@@ -274,11 +274,6 @@ fun QueueLyricsBottomSheet(
     val s = AeroStrings.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var tabIndex by remember(uiState.queueLyricsInitialTab) { mutableIntStateOf(uiState.queueLyricsInitialTab) }
-    val song = uiState.currentSong
-    val activeLineIdx = remember(uiState.positionSeconds, song.id) {
-        val ratio = if (song.durationSeconds > 0) uiState.positionSeconds.toFloat() / song.durationSeconds.toFloat() else 0f
-        (ratio * song.lyrics.size).toInt().coerceIn(0, (song.lyrics.size - 1).coerceAtLeast(0))
-    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -314,25 +309,13 @@ fun QueueLyricsBottomSheet(
             if (tabIndex == 0) {
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(uiState.songs, key = { "q_${it.id}" }) { track ->
-                        TrackRowCard(song = track, isCurrentSong = track.id == song.id, isPlaying = uiState.isPlaying, onClick = { onSelectSong(track) }, onPlayClick = { onSelectSong(track) }, trailingBadge = formatTime(track.durationSeconds))
+                        TrackRowCard(song = track, isCurrentSong = track.id == currentSong.id, isPlaying = uiState.isPlaying, onClick = { onSelectSong(track) }, onPlayClick = { onSelectSong(track) }, trailingBadge = formatTime(track.durationSeconds))
                     }
                 }
             } else {
-                Text("${song.title} — ${song.artist}", style = MaterialTheme.typography.titleMedium.copy(color = p.textSecondary))
+                Text("${currentSong.title} — ${currentSong.artist}", style = MaterialTheme.typography.titleMedium.copy(color = p.textSecondary))
                 Spacer(modifier = Modifier.height(12.dp))
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    itemsIndexed(song.lyrics) { idx, line ->
-                        val active = idx == activeLineIdx
-                        Text(
-                            text = line,
-                            style = MaterialTheme.typography.titleLarge.copy(
-                                fontWeight = if (active) FontWeight.ExtraBold else FontWeight.Medium,
-                                fontSize = if (active) 21.sp else 17.sp,
-                                color = if (active) p.accentPrimary else p.textMuted.copy(alpha = 0.7f),
-                            ),
-                        )
-                    }
-                }
+                Text(s.lyricsUnavailable, style = MaterialTheme.typography.bodyMedium.copy(color = p.textSecondary))
             }
         }
     }
@@ -342,6 +325,7 @@ fun QueueLyricsBottomSheet(
 @Composable
 fun AddToPlaylistBottomSheet(
     uiState: MusicUiState,
+    currentSong: Song,
     onDismiss: () -> Unit,
     onAddToPlaylist: (String) -> Unit,
     onCreateNew: () -> Unit,
@@ -358,7 +342,7 @@ fun AddToPlaylistBottomSheet(
     ) {
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 26.dp)) {
             Text(s.addToPlaylist, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold, color = p.textPrimary))
-            Text(uiState.currentSong.title, style = MaterialTheme.typography.bodySmall.copy(color = p.textSecondary))
+            Text(currentSong.title, style = MaterialTheme.typography.bodySmall.copy(color = p.textSecondary))
             Spacer(modifier = Modifier.height(14.dp))
             GlassCard(
                 onClick = {
@@ -376,7 +360,7 @@ fun AddToPlaylistBottomSheet(
             Spacer(modifier = Modifier.height(10.dp))
             LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.heightIn(max = 320.dp)) {
                 items(uiState.playlists, key = { "add_${it.id}" }) { pl ->
-                    val alreadyIn = pl.songIds.contains(uiState.currentSong.id)
+                    val alreadyIn = pl.songIds.contains(currentSong.id)
                     GlassCard(onClick = { onAddToPlaylist(pl.id) }, modifier = Modifier.fillMaxWidth()) {
                         Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                             ArtworkImage(artwork = pl.artwork, contentDescription = s.playlistTitle(pl), modifier = Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)))
@@ -409,7 +393,7 @@ fun PlaylistDetailBottomSheet(
     val s = AeroStrings.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val tracks = remember(playlist, uiState.songs) {
-        playlist.songIds.mapNotNull { id -> uiState.songs.find { it.id == id } }.ifEmpty { uiState.songs.take(4) }
+        playlist.songIds.mapNotNull { id -> uiState.songs.find { it.id == id } }
     }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -445,8 +429,14 @@ fun PlaylistDetailBottomSheet(
             }
             Spacer(modifier = Modifier.height(14.dp))
             LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(tracks, key = { "pld_${it.id}" }) { song ->
-                    TrackRowCard(song = song, isCurrentSong = uiState.currentSong.id == song.id, isPlaying = uiState.isPlaying, onClick = { onPlaySong(song) }, onPlayClick = { onPlaySong(song) }, trailingBadge = formatTime(song.durationSeconds))
+                if (tracks.isEmpty()) {
+                    item {
+                        Text(s.emptyPlaylist, style = MaterialTheme.typography.bodyMedium.copy(color = p.textSecondary))
+                    }
+                } else {
+                    items(tracks, key = { "pld_${it.id}" }) { song ->
+                        TrackRowCard(song = song, isCurrentSong = uiState.currentSong?.id == song.id, isPlaying = uiState.isPlaying, onClick = { onPlaySong(song) }, onPlayClick = { onPlaySong(song) }, trailingBadge = formatTime(song.durationSeconds))
+                    }
                 }
             }
         }
@@ -492,7 +482,7 @@ fun ProfileMenuBottomSheet(
     onDismiss: () -> Unit,
     onOpenEqualizer: () -> Unit,
     onOpenPremium: () -> Unit,
-    onToggleSynth: () -> Unit,
+    onToggleAudioOutput: () -> Unit,
 ) {
     val p = AeroTheme.palette
     val s = AeroStrings.current
@@ -548,10 +538,10 @@ fun ProfileMenuBottomSheet(
             GlassCard(modifier = Modifier.fillMaxWidth()) {
                 Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column {
-                        Text(s.ambientSynth, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold, color = p.textPrimary))
-                        Text(s.ambientSynthSub, style = MaterialTheme.typography.bodySmall.copy(color = p.textSecondary))
+                        Text(s.audioOutput, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold, color = p.textPrimary))
+                        Text(s.audioOutputSub, style = MaterialTheme.typography.bodySmall.copy(color = p.textSecondary))
                     }
-                    Switch(checked = uiState.isSynthAudioEnabled, onCheckedChange = { onToggleSynth() }, colors = SwitchDefaults.colors(checkedTrackColor = p.accentPrimary))
+                    Switch(checked = uiState.isAudioEnabled, onCheckedChange = { onToggleAudioOutput() }, colors = SwitchDefaults.colors(checkedTrackColor = p.accentPrimary))
                 }
             }
             Box(

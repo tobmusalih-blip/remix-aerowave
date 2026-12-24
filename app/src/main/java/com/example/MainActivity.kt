@@ -1,10 +1,18 @@
 package com.example
 
+import android.Manifest
 import android.app.Activity
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -27,10 +35,12 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.BottomTab
@@ -73,8 +83,40 @@ fun AeroWaveApp(
     viewModel: MusicViewModel = viewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     val view = LocalView.current
     val isDark = uiState.themeMode == AppThemeMode.DARK
+    val audioPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        Manifest.permission.READ_MEDIA_AUDIO
+    } else {
+        Manifest.permission.READ_EXTERNAL_STORAGE
+    }
+    val audioPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+        onResult = viewModel::onAudioPermissionResult,
+    )
+    val appSettingsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+        onResult = {
+            val granted = ContextCompat.checkSelfPermission(context, audioPermission) == PackageManager.PERMISSION_GRANTED
+            viewModel.onAudioPermissionResult(granted)
+        },
+    )
+    val requestAudioPermission = { audioPermissionLauncher.launch(audioPermission) }
+    val openAppSettings = {
+        appSettingsLauncher.launch(
+            Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.fromParts("package", context.packageName, null),
+            ),
+        )
+    }
+
+    LaunchedEffect(audioPermission) {
+        val granted = ContextCompat.checkSelfPermission(context, audioPermission) == PackageManager.PERMISSION_GRANTED
+        viewModel.onAudioPermissionResult(granted)
+        if (!granted) requestAudioPermission()
+    }
 
     // Keep system status/navigation bar icon colors synced with Light/Dark mode
     SideEffect {
@@ -98,11 +140,6 @@ fun AeroWaveApp(
     ) {
         val p = AeroTheme.palette
         val s = com.example.ui.i18n.AeroStrings.current
-        val progressFraction = if (uiState.currentSong.durationSeconds > 0) {
-            uiState.positionSeconds.toFloat() / uiState.currentSong.durationSeconds.toFloat()
-        } else {
-            0f
-        }
         val listBottomPadding = PaddingValues(bottom = 176.dp)
 
         IridescentBackground(modifier = Modifier.fillMaxSize()) {
@@ -120,36 +157,33 @@ fun AeroWaveApp(
                         onAvatarClick = viewModel::openProfileMenu,
                         onSearchChange = viewModel::updateHomeSearch,
                         onFilterClick = viewModel::openEqualizer,
-                        onHeroPlayClick = { pick ->
-                            viewModel.playPlaylistById(pick.targetPlaylistId, openPlayer = true)
-                        },
-                        onCategoryClick = viewModel::toggleCategory,
-                        onSeeAllCategoriesClick = { viewModel.selectTab(BottomTab.EXPLORE) },
-                        onSeeAllRecentClick = {
+                        onSeeAllSongsClick = {
                             viewModel.selectTab(BottomTab.LIBRARY)
                             viewModel.selectLibraryFilter(LibraryFilter.SONGS)
                         },
+                        onRequestAudioPermission = requestAudioPermission,
+                        onOpenAppSettings = openAppSettings,
+                        onRetryAudioScan = viewModel::loadDeviceSongs,
                         onTrackClick = { song ->
-                            viewModel.playSong(song, contextLabel = "${s.nowPlaying} · ${song.category.label}", openPlayer = true)
+                            viewModel.playSong(song, contextLabel = s.libraryPrefix, openPlayer = true)
                         },
                         onTrackPlayClick = { song ->
-                            viewModel.playSong(song, contextLabel = "${s.nowPlaying} · ${song.category.label}", openPlayer = false)
+                            viewModel.playSong(song, contextLabel = s.libraryPrefix, openPlayer = false)
                         },
                     )
 
                     BottomTab.EXPLORE -> ExploreScreen(
                         uiState = uiState,
                         bottomPadding = listBottomPadding,
-                        onMoodClick = { category ->
-                            viewModel.toggleCategory(category)
-                            viewModel.selectTab(BottomTab.HOME)
-                        },
                         onSongClick = { song ->
-                            viewModel.playSong(song, contextLabel = "${s.explorePrefix} · ${song.category.label}", openPlayer = true)
+                            viewModel.playSong(song, contextLabel = s.explorePrefix, openPlayer = true)
                         },
                         onSongPlayClick = { song ->
-                            viewModel.playSong(song, contextLabel = "${s.explorePrefix} · ${song.category.label}", openPlayer = false)
+                            viewModel.playSong(song, contextLabel = s.explorePrefix, openPlayer = false)
                         },
+                        onRequestAudioPermission = requestAudioPermission,
+                        onOpenAppSettings = openAppSettings,
+                        onRetryAudioScan = viewModel::loadDeviceSongs,
                     )
 
                     BottomTab.LIBRARY -> LibraryScreen(
@@ -170,13 +204,18 @@ fun AeroWaveApp(
                             viewModel.playSong(song, contextLabel = "${s.libraryPrefix} · ${s.tabSongs}", openPlayer = false)
                         },
                         onAlbumClick = { album ->
-                            val song = uiState.songs.find { it.id == album.primarySongId } ?: uiState.songs.first()
-                            viewModel.playSong(song, contextLabel = "${s.albumPrefix} · ${album.title}", openPlayer = true)
+                            uiState.songs.find { it.id == album.primarySongId }?.let { song ->
+                                viewModel.playSong(song, contextLabel = "${s.albumPrefix} · ${album.title}", openPlayer = true)
+                            }
                         },
                         onArtistClick = { artist ->
-                            val song = uiState.songs.find { it.id == artist.primarySongId } ?: uiState.songs.first()
-                            viewModel.playSong(song, contextLabel = "${s.artistPrefix} · ${artist.name}", openPlayer = true)
+                            uiState.songs.find { it.id == artist.primarySongId }?.let { song ->
+                                viewModel.playSong(song, contextLabel = "${s.artistPrefix} · ${artist.name}", openPlayer = true)
+                            }
                         },
+                        onRequestAudioPermission = requestAudioPermission,
+                        onOpenAppSettings = openAppSettings,
+                        onRetryAudioScan = viewModel::loadDeviceSongs,
                     )
 
                     BottomTab.PREMIUM -> PremiumScreen(
@@ -200,15 +239,22 @@ fun AeroWaveApp(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    MiniPlayerBar(
-                        song = uiState.currentSong,
-                        isPlaying = uiState.isPlaying,
-                        isFavorite = uiState.favoriteSongIds.contains(uiState.currentSong.id),
-                        progressFraction = progressFraction,
-                        onOpenNowPlaying = viewModel::openNowPlaying,
-                        onTogglePlay = viewModel::togglePlayPause,
-                        onToggleFavorite = { viewModel.toggleFavorite(uiState.currentSong.id) },
-                    )
+                    uiState.currentSong?.let { song ->
+                        val progressFraction = if (song.durationSeconds > 0) {
+                            uiState.positionSeconds.toFloat() / song.durationSeconds.toFloat()
+                        } else {
+                            0f
+                        }
+                        MiniPlayerBar(
+                            song = song,
+                            isPlaying = uiState.isPlaying,
+                            isFavorite = uiState.favoriteSongIds.contains(song.id),
+                            progressFraction = progressFraction,
+                            onOpenNowPlaying = viewModel::openNowPlaying,
+                            onTogglePlay = viewModel::togglePlayPause,
+                            onToggleFavorite = { viewModel.toggleFavorite(song.id) },
+                        )
+                    }
                     FrostedBottomNavBar(
                         activeTab = uiState.activeTab,
                         onSelectTab = viewModel::selectTab,
@@ -217,26 +263,30 @@ fun AeroWaveApp(
             }
 
             // Full-Screen Slide-Up Now Playing Overlay
+            val currentSong = uiState.currentSong
             AnimatedVisibility(
-                visible = uiState.isNowPlayingOpen,
+                visible = uiState.isNowPlayingOpen && currentSong != null,
                 enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
                 exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
                 modifier = Modifier.fillMaxSize(),
             ) {
-                NowPlayingScreen(
-                    uiState = uiState,
-                    onCollapse = viewModel::closeNowPlaying,
-                    onTogglePlayPause = viewModel::togglePlayPause,
-                    onSeekTo = viewModel::seekTo,
-                    onPrevious = viewModel::skipPrevious,
-                    onNext = viewModel::skipNext,
-                    onToggleShuffle = viewModel::toggleShuffle,
-                    onCycleRepeat = viewModel::cycleRepeatMode,
-                    onToggleFavorite = { viewModel.toggleFavorite(uiState.currentSong.id) },
-                    onOpenQueueLyrics = viewModel::openQueueLyrics,
-                    onOpenEqualizer = viewModel::openEqualizer,
-                    onOpenAddToPlaylist = viewModel::openAddToPlaylist,
-                )
+                if (currentSong != null) {
+                    NowPlayingScreen(
+                        uiState = uiState,
+                        song = currentSong,
+                        onCollapse = viewModel::closeNowPlaying,
+                        onTogglePlayPause = viewModel::togglePlayPause,
+                        onSeekTo = viewModel::seekTo,
+                        onPrevious = viewModel::skipPrevious,
+                        onNext = viewModel::skipNext,
+                        onToggleShuffle = viewModel::toggleShuffle,
+                        onCycleRepeat = viewModel::cycleRepeatMode,
+                        onToggleFavorite = { viewModel.toggleFavorite(currentSong.id) },
+                        onOpenQueueLyrics = viewModel::openQueueLyrics,
+                        onOpenEqualizer = viewModel::openEqualizer,
+                        onOpenAddToPlaylist = viewModel::openAddToPlaylist,
+                    )
+                }
             }
 
             // Frosted Slide-Over Side Navigation Drawer (Appearance + Language + Themes)
@@ -301,28 +351,32 @@ fun AeroWaveApp(
                 onSelectPreset = viewModel::selectEqPreset,
                 onUpdateBand = viewModel::updateEqBand,
                 onToggleBassBoost = viewModel::toggleBassBoost,
-                onToggleSynthAudio = viewModel::toggleSynthAudio,
+                onToggleAudioOutput = viewModel::toggleAudioOutput,
             )
         }
 
-        if (uiState.showQueueLyricsSheet) {
-            QueueLyricsBottomSheet(
-                uiState = uiState,
-                onDismiss = viewModel::closeQueueLyrics,
-                onSelectSong = { song ->
-                    viewModel.playSong(song, contextLabel = "Up Next Queue", openPlayer = true)
-                    viewModel.closeQueueLyrics()
-                },
-            )
-        }
+        uiState.currentSong?.let { currentSong ->
+            if (uiState.showQueueLyricsSheet) {
+                QueueLyricsBottomSheet(
+                    uiState = uiState,
+                    currentSong = currentSong,
+                    onDismiss = viewModel::closeQueueLyrics,
+                    onSelectSong = { song ->
+                        viewModel.playSong(song, contextLabel = s.upNextQueue, openPlayer = true)
+                        viewModel.closeQueueLyrics()
+                    },
+                )
+            }
 
-        if (uiState.showAddToPlaylistSheet) {
-            AddToPlaylistBottomSheet(
-                uiState = uiState,
-                onDismiss = viewModel::closeAddToPlaylist,
-                onAddToPlaylist = viewModel::addCurrentSongToPlaylist,
-                onCreateNew = viewModel::openCreatePlaylistDialog,
-            )
+            if (uiState.showAddToPlaylistSheet) {
+                AddToPlaylistBottomSheet(
+                    uiState = uiState,
+                    currentSong = currentSong,
+                    onDismiss = viewModel::closeAddToPlaylist,
+                    onAddToPlaylist = viewModel::addCurrentSongToPlaylist,
+                    onCreateNew = viewModel::openCreatePlaylistDialog,
+                )
+            }
         }
 
         uiState.activePlaylistDetail?.let { pl ->
@@ -336,7 +390,7 @@ fun AeroWaveApp(
                 },
                 onPlaySong = { song ->
                     viewModel.closePlaylistDetail()
-                    viewModel.playSong(song, contextLabel = "Playlist · ${pl.title}", openPlayer = true)
+                    viewModel.playSong(song, contextLabel = "${s.playlistPrefix} · ${pl.title}", openPlayer = true)
                 },
                 onDelete = if (pl.isCustom) {
                     { viewModel.deletePlaylist(pl.id) }
@@ -359,7 +413,7 @@ fun AeroWaveApp(
                 onDismiss = viewModel::closeProfileMenu,
                 onOpenEqualizer = viewModel::openEqualizer,
                 onOpenPremium = { viewModel.selectTab(BottomTab.PREMIUM) },
-                onToggleSynth = viewModel::toggleSynthAudio,
+                onToggleAudioOutput = viewModel::toggleAudioOutput,
             )
         }
     }

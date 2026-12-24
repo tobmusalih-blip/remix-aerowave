@@ -9,14 +9,6 @@ enum class BottomTab(val label: String) {
     PREMIUM("Premium"),
 }
 
-enum class MusicCategory(val label: String) {
-    POP("Pop"),
-    CHILL("Chill"),
-    WORKOUT("Workout"),
-    PARTY("Party"),
-    FOCUS("Focus"),
-}
-
 enum class LibraryFilter(val label: String) {
     PLAYLISTS("Playlists"),
     SONGS("Songs"),
@@ -31,6 +23,7 @@ enum class RepeatMode {
 }
 
 enum class ArtworkType {
+    DEFAULT,
     DREAMY_ESCAPE,
     NEON_HEADPHONES,
     CHILL_PALMS,
@@ -46,15 +39,14 @@ enum class ArtworkType {
 @Immutable
 data class Song(
     val id: String,
+    val uri: String,
     val title: String,
     val artist: String,
     val album: String,
     val durationSeconds: Int,
-    val category: MusicCategory,
-    val artwork: ArtworkType,
-    val baseFrequencyHz: Double,
-    val bpm: Int,
-    val lyrics: List<String>,
+    val albumId: String,
+    val artistId: String,
+    val artwork: ArtworkType = ArtworkType.DEFAULT,
 )
 
 @Immutable
@@ -62,20 +54,9 @@ data class Playlist(
     val id: String,
     val title: String,
     val subtitle: String,
-    val baseSongCount: Int,
     val artwork: ArtworkType,
     val songIds: List<String>,
     val isCustom: Boolean = false,
-)
-
-@Immutable
-data class HeroPick(
-    val id: String,
-    val eyebrow: String,
-    val title: String,
-    val subtitle: String,
-    val artwork: ArtworkType,
-    val targetPlaylistId: String,
 )
 
 @Immutable
@@ -83,7 +64,6 @@ data class AlbumInfo(
     val id: String,
     val title: String,
     val artist: String,
-    val year: String,
     val trackCount: Int,
     val artwork: ArtworkType,
     val primarySongId: String,
@@ -93,8 +73,7 @@ data class AlbumInfo(
 data class ArtistInfo(
     val id: String,
     val name: String,
-    val monthlyListeners: String,
-    val genre: String,
+    val trackCount: Int,
     val artwork: ArtworkType,
     val primarySongId: String,
 )
@@ -103,15 +82,6 @@ data class ArtistInfo(
 data class EqPreset(
     val name: String,
     val gains: List<Float>, // 5 bands: -1f..1f
-)
-
-@Immutable
-data class ExploreMoodCard(
-    val id: String,
-    val title: String,
-    val subtitle: String,
-    val category: MusicCategory,
-    val artwork: ArtworkType,
 )
 
 @Immutable

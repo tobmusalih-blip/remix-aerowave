@@ -75,6 +75,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.RepeatMode
+import com.example.data.Song
 import com.example.ui.components.ArtworkImage
 import com.example.ui.components.GlassCard
 import com.example.ui.components.IridescentBackground
@@ -90,6 +91,7 @@ import com.example.viewmodel.formatTime
 @Composable
 fun NowPlayingScreen(
     uiState: MusicUiState,
+    song: Song,
     onCollapse: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onSeekTo: (Int) -> Unit,
@@ -106,7 +108,6 @@ fun NowPlayingScreen(
 
     val p = AeroTheme.palette
     val s = AeroStrings.current
-    val song = uiState.currentSong
     val isFavorite = uiState.favoriteSongIds.contains(song.id)
     val artScale by animateFloatAsState(
         targetValue = if (uiState.isPlaying) 1.0f else 0.94f,

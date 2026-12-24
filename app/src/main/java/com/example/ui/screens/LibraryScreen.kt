@@ -57,10 +57,10 @@ import com.example.R
 import com.example.data.AlbumInfo
 import com.example.data.ArtistInfo
 import com.example.data.LibraryFilter
-import com.example.data.MusicRepository
 import com.example.data.Playlist
 import com.example.data.Song
 import com.example.ui.components.ArtworkImage
+import com.example.ui.components.DeviceAudioStatusCard
 import com.example.ui.components.GlassCard
 import com.example.ui.components.GlassCircleIconButton
 import com.example.ui.components.TrackRowCard
@@ -89,6 +89,9 @@ fun LibraryScreen(
     onTrackPlayClick: (Song) -> Unit,
     onAlbumClick: (AlbumInfo) -> Unit,
     onArtistClick: (ArtistInfo) -> Unit,
+    onRequestAudioPermission: () -> Unit,
+    onOpenAppSettings: () -> Unit,
+    onRetryAudioScan: () -> Unit,
 ) {
     val p = AeroTheme.palette
     val s = AeroStrings.current
@@ -236,40 +239,80 @@ fun LibraryScreen(
                             isCurrentlyPlaying = uiState.isPlaying && uiState.currentContextPlaylistId == playlist.id,
                             onClick = { onPlaylistClick(playlist) },
                             onPlayClick = { onPlaylistPlayClick(playlist) },
-                            onAddCurrentSong = { onAddCurrentSongToPlaylist(playlist) },
+                            onAddCurrentSong = if (uiState.currentSong != null) {
+                                { onAddCurrentSongToPlaylist(playlist) }
+                            } else {
+                                null
+                            },
                             onDelete = if (playlist.isCustom) ({ onDeletePlaylist(playlist) }) else null,
                         )
                     }
                 }
 
                 LibraryFilter.SONGS -> {
-                    items(uiState.filteredLibrarySongs, key = { it.id }) { song ->
-                        TrackRowCard(
-                            song = song,
-                            isCurrentSong = uiState.currentSong.id == song.id,
-                            isPlaying = uiState.isPlaying,
-                            onClick = { onTrackClick(song) },
-                            onPlayClick = { onTrackPlayClick(song) },
-                            trailingBadge = formatTime(song.durationSeconds),
-                        )
+                    if (uiState.songs.isEmpty()) {
+                        item {
+                            DeviceAudioStatusCard(
+                                uiState = uiState,
+                                onRequestPermission = onRequestAudioPermission,
+                                onOpenSettings = onOpenAppSettings,
+                                onRetry = onRetryAudioScan,
+                            )
+                        }
+                    } else if (uiState.filteredLibrarySongs.isEmpty()) {
+                        item {
+                            Text(s.noMatchesTitle, color = p.textSecondary)
+                        }
+                    } else {
+                        items(uiState.filteredLibrarySongs, key = { it.id }) { song ->
+                            TrackRowCard(
+                                song = song,
+                                isCurrentSong = uiState.currentSong?.id == song.id,
+                                isPlaying = uiState.isPlaying,
+                                onClick = { onTrackClick(song) },
+                                onPlayClick = { onTrackPlayClick(song) },
+                                trailingBadge = formatTime(song.durationSeconds),
+                            )
+                        }
                     }
                 }
 
                 LibraryFilter.ALBUMS -> {
-                    val rows = MusicRepository.albums.chunked(2)
-                    items(rows) { pair ->
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            pair.forEach { album ->
-                                AlbumGridCard(album = album, onClick = { onAlbumClick(album) }, modifier = Modifier.weight(1f))
+                    if (uiState.albums.isEmpty()) {
+                        item {
+                            DeviceAudioStatusCard(
+                                uiState = uiState,
+                                onRequestPermission = onRequestAudioPermission,
+                                onOpenSettings = onOpenAppSettings,
+                                onRetry = onRetryAudioScan,
+                            )
+                        }
+                    } else {
+                        items(uiState.albums.chunked(2)) { pair ->
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                pair.forEach { album ->
+                                    AlbumGridCard(album = album, onClick = { onAlbumClick(album) }, modifier = Modifier.weight(1f))
+                                }
+                                if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
                             }
-                            if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
                         }
                     }
                 }
 
                 LibraryFilter.ARTISTS -> {
-                    items(MusicRepository.artists, key = { it.id }) { artist ->
-                        ArtistRowCard(artist = artist, onClick = { onArtistClick(artist) })
+                    if (uiState.artists.isEmpty()) {
+                        item {
+                            DeviceAudioStatusCard(
+                                uiState = uiState,
+                                onRequestPermission = onRequestAudioPermission,
+                                onOpenSettings = onOpenAppSettings,
+                                onRetry = onRetryAudioScan,
+                            )
+                        }
+                    } else {
+                        items(uiState.artists, key = { it.id }) { artist ->
+                            ArtistRowCard(artist = artist, songCountLabel = s.songsCountLabel(artist.trackCount), onClick = { onArtistClick(artist) })
+                        }
                     }
                 }
             }
@@ -285,7 +328,7 @@ private fun PlaylistRowCard(
     isCurrentlyPlaying: Boolean,
     onClick: () -> Unit,
     onPlayClick: () -> Unit,
-    onAddCurrentSong: () -> Unit,
+    onAddCurrentSong: (() -> Unit)?,
     onDelete: (() -> Unit)?,
 ) {
     val p = AeroTheme.palette
@@ -349,13 +392,15 @@ private fun PlaylistRowCard(
                             onPlayClick()
                         },
                     )
-                    DropdownMenuItem(
-                        text = { Text(s.addCurrentSong, color = p.textPrimary) },
-                        onClick = {
-                            menuExpanded = false
-                            onAddCurrentSong()
-                        },
-                    )
+                    if (onAddCurrentSong != null) {
+                        DropdownMenuItem(
+                            text = { Text(s.addCurrentSong, color = p.textPrimary) },
+                            onClick = {
+                                menuExpanded = false
+                                onAddCurrentSong()
+                            },
+                        )
+                    }
                     if (onDelete != null) {
                         DropdownMenuItem(
                             text = { Text(s.deletePlaylist, color = p.textPrimary) },
@@ -374,6 +419,7 @@ private fun PlaylistRowCard(
 @Composable
 private fun AlbumGridCard(album: AlbumInfo, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val p = AeroTheme.palette
+    val s = AeroStrings.current
     GlassCard(shape = RoundedCornerShape(22.dp), onClick = onClick, modifier = modifier.testTag("album_card_${album.id}")) {
         Column(modifier = Modifier.padding(10.dp)) {
             ArtworkImage(artwork = album.artwork, contentDescription = album.title, modifier = Modifier.fillMaxWidth().height(132.dp).clip(RoundedCornerShape(16.dp)))
@@ -381,14 +427,14 @@ private fun AlbumGridCard(album: AlbumInfo, onClick: () -> Unit, modifier: Modif
             Text(album.title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold, color = p.textPrimary), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Icon(Icons.Rounded.Album, contentDescription = null, tint = p.textMuted, modifier = Modifier.size(13.dp))
-                Text("${album.artist} · ${album.year}", style = MaterialTheme.typography.bodySmall.copy(color = p.textSecondary, fontFeatureSettings = "tnum"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("${album.artist} · ${s.songsCountLabel(album.trackCount)}", style = MaterialTheme.typography.bodySmall.copy(color = p.textSecondary, fontFeatureSettings = "tnum"), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
 }
 
 @Composable
-private fun ArtistRowCard(artist: ArtistInfo, onClick: () -> Unit) {
+private fun ArtistRowCard(artist: ArtistInfo, songCountLabel: String, onClick: () -> Unit) {
     val p = AeroTheme.palette
     GlassCard(shape = RoundedCornerShape(22.dp), onClick = onClick, modifier = Modifier.fillMaxWidth().testTag("artist_row_${artist.id}")) {
         Row(
@@ -403,8 +449,7 @@ private fun ArtistRowCard(artist: ArtistInfo, onClick: () -> Unit) {
             Spacer(modifier = Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(artist.name, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, color = p.textPrimary))
-                Text(artist.monthlyListeners, style = MaterialTheme.typography.bodySmall.copy(color = p.textSecondary, fontFeatureSettings = "tnum"))
-                Text(artist.genre, style = MaterialTheme.typography.labelSmall.copy(color = p.textMuted))
+                Text(songCountLabel, style = MaterialTheme.typography.bodySmall.copy(color = p.textSecondary, fontFeatureSettings = "tnum"))
             }
             Box(
                 modifier = Modifier.size(34.dp).clip(CircleShape).background(Brush.linearGradient(listOf(p.accentPrimary, p.accentSecondary))),

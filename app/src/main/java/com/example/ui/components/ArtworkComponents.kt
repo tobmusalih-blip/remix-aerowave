@@ -60,6 +60,13 @@ fun ArtworkImage(
     modifier: Modifier = Modifier,
 ) {
     when (artwork) {
+        ArtworkType.DEFAULT -> Image(
+            painter = painterResource(id = R.drawable.ic_app_foreground),
+            contentDescription = contentDescription,
+            contentScale = ContentScale.Crop,
+            modifier = modifier,
+        )
+
         ArtworkType.DREAMY_ESCAPE -> Image(
             painter = painterResource(id = R.drawable.img_dreamy_escape),
             contentDescription = contentDescription,

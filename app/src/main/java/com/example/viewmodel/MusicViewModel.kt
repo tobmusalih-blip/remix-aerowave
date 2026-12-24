@@ -1,14 +1,20 @@
 package com.example.viewmodel
 
+import android.Manifest
 import android.app.Application
+import android.content.pm.PackageManager
+import android.os.Build
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.audio.SynthAudioEngine
+import androidx.core.content.ContextCompat
+import com.example.audio.DeviceAudioPlayer
+import com.example.data.AlbumInfo
 import com.example.data.AppNotification
 import com.example.data.ArtworkType
+import com.example.data.ArtistInfo
 import com.example.data.BottomTab
 import com.example.data.LibraryFilter
-import com.example.data.MusicCategory
 import com.example.data.MusicRepository
 import com.example.data.Playlist
 import com.example.data.RepeatMode
@@ -27,33 +33,36 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.io.IOException
 import java.util.UUID
 
 data class MusicUiState(
     val activeTab: BottomTab = BottomTab.HOME,
     val isNowPlayingOpen: Boolean = false,
     val homeSearchQuery: String = "",
-    val selectedCategory: MusicCategory? = null,
     val librarySearchQuery: String = "",
     val isLibrarySearchExpanded: Boolean = false,
     val libraryFilter: LibraryFilter = LibraryFilter.PLAYLISTS,
-    val songs: List<Song> = MusicRepository.songs,
-    val playlists: List<Playlist> = MusicRepository.defaultPlaylists,
-    val favoriteSongIds: Set<String> = setOf("blinding_lights", "dreamy_escape_track"),
-    val currentSong: Song = MusicRepository.songs.first(),
-    val currentContextLabel: String = "Playlist · Chill Vibes",
+    val songs: List<Song> = emptyList(),
+    val playlists: List<Playlist> = emptyList(),
+    val favoriteSongIds: Set<String> = emptySet(),
+    val currentSong: Song? = null,
+    val currentContextLabel: String = "On device",
     val isPlaying: Boolean = false,
-    val positionSeconds: Int = 92, // 1:32 matches design reference
+    val positionSeconds: Int = 0,
     val shuffleEnabled: Boolean = false,
     val repeatMode: RepeatMode = RepeatMode.OFF,
     val eqGains: List<Float> = MusicRepository.eqPresets.first().gains,
     val selectedEqPreset: String = MusicRepository.eqPresets.first().name,
     val bassBoostEnabled: Boolean = true,
-    val isSynthAudioEnabled: Boolean = true,
+    val isAudioEnabled: Boolean = true,
     val isAnnualBilling: Boolean = true,
     val selectedPlanId: String = "individual",
     val activePlanId: String? = null,
-    val notifications: List<AppNotification> = MusicRepository.defaultNotifications,
+    val notifications: List<AppNotification> = emptyList(),
+    val audioPermissionGranted: Boolean = false,
+    val isLoadingSongs: Boolean = false,
+    val audioLoadError: String? = null,
     // Modals & sheets
     val showCreatePlaylistDialog: Boolean = false,
     val showEqualizerSheet: Boolean = false,
@@ -66,7 +75,7 @@ data class MusicUiState(
     val themeMode: AppThemeMode = AppThemeMode.LIGHT,
     val accentTheme: AppAccentTheme = AppAccentTheme.LAVENDER,
     val appLanguage: AppLanguage = AppLanguage.EN,
-    val currentContextPlaylistId: String? = "chill_vibes",
+    val currentContextPlaylistId: String? = null,
     val activePlaylistDetail: Playlist? = null,
     val feedbackMessage: String? = null,
 ) {
@@ -75,13 +84,12 @@ data class MusicUiState(
 
     val filteredHomeSongs: List<Song>
         get() = songs.filter { song ->
-            val matchesCat = selectedCategory == null || song.category == selectedCategory
             val q = homeSearchQuery.trim()
             val matchesQuery = q.isEmpty() ||
                 song.title.contains(q, ignoreCase = true) ||
                 song.artist.contains(q, ignoreCase = true) ||
                 song.album.contains(q, ignoreCase = true)
-            matchesCat && matchesQuery
+            matchesQuery
         }
 
     val filteredLibraryPlaylists: List<Playlist>
@@ -104,22 +112,40 @@ data class MusicUiState(
             }
         }
 
-    fun displaySongCount(playlist: Playlist): Int {
-        return if (playlist.id == "favorites") {
-            val delta = favoriteSongIds.size - 2 // initial defaults have 2 favorited songs
-            (playlist.baseSongCount + delta).coerceAtLeast(favoriteSongIds.size)
-        } else if (playlist.isCustom) {
-            playlist.songIds.size
-        } else {
-            val extra = (playlist.songIds.size - 4).coerceAtLeast(0)
-            playlist.baseSongCount + extra
+    val albums: List<AlbumInfo>
+        get() = songs.groupBy { it.albumId to it.artistId }.map { (key, tracks) ->
+            val first = tracks.first()
+            AlbumInfo(
+                id = "${key.first}_${key.second}",
+                title = first.album,
+                artist = first.artist,
+                trackCount = tracks.size,
+                artwork = first.artwork,
+                primarySongId = first.id,
+            )
         }
+
+    val artists: List<ArtistInfo>
+        get() = songs.groupBy { it.artistId }.map { (artistId, tracks) ->
+            val first = tracks.first()
+            ArtistInfo(
+                id = artistId,
+                name = first.artist,
+                trackCount = tracks.size,
+                artwork = first.artwork,
+                primarySongId = first.id,
+            )
+        }
+
+    fun displaySongCount(playlist: Playlist): Int {
+        val availableSongIds = songs.mapTo(mutableSetOf()) { it.id }
+        return playlist.songIds.count(availableSongIds::contains)
     }
 }
 
 class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val appContext = application.applicationContext
-    private val synthEngine = SynthAudioEngine()
+    private val audioPlayer = DeviceAudioPlayer(appContext)
     private var tickerJob: Job? = null
 
     private val _uiState = MutableStateFlow(MusicUiState())
@@ -138,14 +164,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { state ->
             state.copy(
                 favoriteSongIds = loadedFavs,
-                playlists = loadedCustom + MusicRepository.defaultPlaylists,
+                playlists = loadedCustom,
                 activePlanId = loadedPlan,
                 themeMode = mode,
                 accentTheme = accent,
                 appLanguage = lang,
             )
         }
-        syncSynthParams()
     }
 
     private val currentStrings: AppStrings
@@ -165,6 +190,89 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 currentContextLabel = updatedContext,
                 feedbackMessage = if (language == AppLanguage.AR) "تم التبديل إلى العربية" else "Switched to English",
             )
+        }
+    }
+
+    fun onAudioPermissionResult(granted: Boolean) {
+        if (granted) {
+            _uiState.update {
+                it.copy(audioPermissionGranted = true, audioLoadError = null)
+            }
+            loadDeviceSongs()
+        } else {
+            audioPlayer.release()
+            updatePlaybackLoop(false)
+            _uiState.update {
+                it.copy(
+                    songs = emptyList(),
+                    currentSong = null,
+                    isPlaying = false,
+                    isNowPlayingOpen = false,
+                    audioPermissionGranted = false,
+                    isLoadingSongs = false,
+                )
+            }
+        }
+    }
+
+    fun loadDeviceSongs() {
+        val permission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Manifest.permission.READ_MEDIA_AUDIO
+        } else {
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        }
+        if (ContextCompat.checkSelfPermission(appContext, permission) != PackageManager.PERMISSION_GRANTED) {
+            onAudioPermissionResult(false)
+            return
+        }
+        if (_uiState.value.isLoadingSongs) return
+
+        _uiState.update {
+            it.copy(audioPermissionGranted = true, isLoadingSongs = true, audioLoadError = null)
+        }
+        viewModelScope.launch {
+            try {
+                val songs = MusicRepository.loadDeviceSongs(appContext)
+                val storedLastPlayedId = MusicRepository.loadLastPlayedSongId(appContext)
+                val state = _uiState.value
+                val currentSong = state.currentSong
+                    ?.let { previous -> songs.find { it.id == previous.id } }
+                    ?: songs.find { it.id == storedLastPlayedId }
+                val validSongIds = songs.mapTo(mutableSetOf()) { it.id }
+                val validFavorites = state.favoriteSongIds.intersect(validSongIds)
+                if (validFavorites != state.favoriteSongIds) {
+                    MusicRepository.saveFavoriteIds(appContext, validFavorites)
+                }
+                if (storedLastPlayedId != null && currentSong == null) {
+                    MusicRepository.saveLastPlayedSongId(appContext, null)
+                }
+                _uiState.update {
+                    it.copy(
+                        songs = songs,
+                        currentSong = currentSong,
+                        isPlaying = it.isPlaying && currentSong != null,
+                        positionSeconds = if (currentSong == null) 0 else it.positionSeconds,
+                        favoriteSongIds = validFavorites,
+                        isLoadingSongs = false,
+                        audioLoadError = null,
+                    )
+                }
+                if (currentSong == null) {
+                    audioPlayer.release()
+                    updatePlaybackLoop(false)
+                }
+            } catch (exception: SecurityException) {
+                Log.e(TAG, "Audio permission was revoked while reading MediaStore.", exception)
+                onAudioPermissionResult(false)
+            } catch (exception: IOException) {
+                Log.e(TAG, "Unable to load audio files from MediaStore.", exception)
+                _uiState.update {
+                    it.copy(
+                        isLoadingSongs = false,
+                        audioLoadError = exception.message ?: "MediaStore audio query failed.",
+                    )
+                }
+            }
         }
     }
 
@@ -191,16 +299,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun syncSynthParams() {
-        val s = _uiState.value
-        synthEngine.updateParameters(s.currentSong.baseFrequencyHz, s.eqGains, s.bassBoostEnabled)
-    }
-
     fun selectTab(tab: BottomTab) {
         _uiState.update { it.copy(activeTab = tab, isNowPlayingOpen = false) }
     }
 
     fun openNowPlaying() {
+        if (_uiState.value.currentSong == null) return
         _uiState.update { it.copy(isNowPlayingOpen = true) }
     }
 
@@ -210,16 +314,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     fun updateHomeSearch(query: String) {
         _uiState.update { it.copy(homeSearchQuery = query) }
-    }
-
-    fun toggleCategory(category: MusicCategory) {
-        _uiState.update { state ->
-            state.copy(selectedCategory = if (state.selectedCategory == category) null else category)
-        }
-    }
-
-    fun clearCategoryFilter() {
-        _uiState.update { it.copy(selectedCategory = null, homeSearchQuery = "") }
     }
 
     fun toggleLibrarySearch() {
@@ -242,12 +336,15 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     fun playSong(
         song: Song,
-        contextLabel: String = "Playlist · Chill Vibes",
+        contextLabel: String = "On device",
         openPlayer: Boolean = false,
         contextPlaylistId: String? = null,
     ) {
-        val isSame = _uiState.value.currentSong.id == song.id
-        val shouldPlay = if (isSame && !openPlayer) !_uiState.value.isPlaying else true
+        val previousState = _uiState.value
+        val isSame = previousState.currentSong?.id == song.id
+        val shouldPlay = if (isSame && !openPlayer) !previousState.isPlaying else true
+        val needsPlayerLoad = !isSame || audioPlayer.currentSongUri != song.uri
+        MusicRepository.saveLastPlayedSongId(appContext, song.id)
         _uiState.update { state ->
             state.copy(
                 currentSong = song,
@@ -258,14 +355,25 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 isNowPlayingOpen = openPlayer || state.isNowPlayingOpen,
             )
         }
-        syncSynthParams()
+        if (needsPlayerLoad) {
+            startPlayback(song)
+        } else if (shouldPlay) {
+            audioPlayer.resume()
+        } else {
+            audioPlayer.pause()
+        }
         updatePlaybackLoop(shouldPlay)
     }
 
     fun playPlaylist(playlist: Playlist, openPlayer: Boolean = true) {
-        val firstSong = playlist.songIds.firstOrNull()
-            ?.let { id -> _uiState.value.songs.find { it.id == id } }
-            ?: _uiState.value.songs.first()
+        val state = _uiState.value
+        val firstSong = playlist.songIds.firstNotNullOfOrNull { id ->
+            state.songs.find { it.id == id }
+        }
+        if (firstSong == null) {
+            _uiState.update { it.copy(feedbackMessage = currentStrings.emptyPlaylist) }
+            return
+        }
         val s = currentStrings
         playSong(
             firstSong,
@@ -275,35 +383,50 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
-    fun playPlaylistById(playlistId: String, openPlayer: Boolean = true) {
-        val pl = _uiState.value.playlists.find { it.id == playlistId } ?: return
-        playPlaylist(pl, openPlayer = openPlayer)
-    }
-
     fun togglePlayPause() {
-        val next = !_uiState.value.isPlaying
+        val state = _uiState.value
+        val song = state.currentSong ?: return
+        val next = !state.isPlaying
+        if (next) {
+            if (audioPlayer.currentSongUri == song.uri) {
+                audioPlayer.resume()
+            } else {
+                startPlayback(song)
+            }
+        } else {
+            audioPlayer.pause()
+        }
         _uiState.update { it.copy(isPlaying = next) }
         updatePlaybackLoop(next)
     }
 
     fun seekTo(seconds: Int) {
-        val max = _uiState.value.currentSong.durationSeconds
-        _uiState.update { it.copy(positionSeconds = seconds.coerceIn(0, max)) }
+        val song = _uiState.value.currentSong ?: return
+        val position = seconds.coerceIn(0, song.durationSeconds)
+        audioPlayer.seekTo(position * 1000)
+        _uiState.update { it.copy(positionSeconds = position) }
     }
 
     fun skipNext() {
         val state = _uiState.value
         val list = state.songs
-        if (list.isEmpty()) return
+        val currentSong = state.currentSong ?: return
+        if (list.size <= 1) {
+            seekTo(0)
+            return
+        }
         val nextSong = if (state.shuffleEnabled && list.size > 1) {
-            list.filter { it.id != state.currentSong.id }.random()
+            list.filter { it.id != currentSong.id }.random()
         } else {
-            val idx = list.indexOfFirst { it.id == state.currentSong.id }.coerceAtLeast(0)
+            val idx = list.indexOfFirst { it.id == currentSong.id }.coerceAtLeast(0)
             list[(idx + 1) % list.size]
         }
-        _uiState.update { it.copy(currentSong = nextSong, positionSeconds = 0, isPlaying = true) }
-        syncSynthParams()
-        updatePlaybackLoop(true)
+        playSong(
+            nextSong,
+            contextLabel = state.currentContextLabel,
+            openPlayer = state.isNowPlayingOpen,
+            contextPlaylistId = state.currentContextPlaylistId,
+        )
     }
 
     fun skipPrevious() {
@@ -313,12 +436,19 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         val list = state.songs
-        if (list.isEmpty()) return
-        val idx = list.indexOfFirst { it.id == state.currentSong.id }.coerceAtLeast(0)
+        val currentSong = state.currentSong ?: return
+        if (list.size <= 1) {
+            seekTo(0)
+            return
+        }
+        val idx = list.indexOfFirst { it.id == currentSong.id }.coerceAtLeast(0)
         val prevSong = list[(idx - 1 + list.size) % list.size]
-        _uiState.update { it.copy(currentSong = prevSong, positionSeconds = 0, isPlaying = true) }
-        syncSynthParams()
-        updatePlaybackLoop(true)
+        playSong(
+            prevSong,
+            contextLabel = state.currentContextLabel,
+            openPlayer = state.isNowPlayingOpen,
+            contextPlaylistId = state.currentContextPlaylistId,
+        )
     }
 
     fun toggleShuffle() {
@@ -379,10 +509,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val newPlaylist = Playlist(
             id = "custom_${UUID.randomUUID().toString().take(8)}",
             title = trimmed,
-            subtitle = "Created by Hitesh",
-            baseSongCount = 0,
+            subtitle = currentStrings.plCustomSub,
             artwork = artwork,
-            songIds = listOf(_uiState.value.currentSong.id),
+            songIds = listOfNotNull(_uiState.value.currentSong?.id),
             isCustom = true,
         )
         _uiState.update { state ->
@@ -401,7 +530,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun deletePlaylist(playlistId: String) {
         _uiState.update { state ->
             val target = state.playlists.find { it.id == playlistId } ?: return@update state
-            if (!target.isCustom) return@update state.copy(feedbackMessage = "Default playlists can't be deleted")
             val updated = state.playlists.filterNot { it.id == playlistId }
             MusicRepository.saveCustomPlaylists(appContext, updated)
             state.copy(
@@ -413,7 +541,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun addCurrentSongToPlaylist(playlistId: String) {
-        val currentSong = _uiState.value.currentSong
+        val currentSong = _uiState.value.currentSong ?: return
         _uiState.update { state ->
             var added = false
             val updated = state.playlists.map { pl ->
@@ -450,36 +578,30 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             }
             state.copy(eqGains = gains, selectedEqPreset = "Custom")
         }
-        syncSynthParams()
     }
 
     fun selectEqPreset(presetName: String) {
         val preset = MusicRepository.eqPresets.find { it.name == presetName } ?: return
         _uiState.update { it.copy(eqGains = preset.gains, selectedEqPreset = preset.name) }
-        syncSynthParams()
     }
 
     fun toggleBassBoost() {
         _uiState.update { it.copy(bassBoostEnabled = !it.bassBoostEnabled) }
-        syncSynthParams()
     }
 
-    fun toggleSynthAudio() {
-        val next = !_uiState.value.isSynthAudioEnabled
+    fun toggleAudioOutput() {
+        val next = !_uiState.value.isAudioEnabled
+        audioPlayer.setAudioEnabled(next)
         _uiState.update {
             it.copy(
-                isSynthAudioEnabled = next,
-                feedbackMessage = if (next) "Ambient synth audio on" else "Silent playback mode",
+                isAudioEnabled = next,
+                feedbackMessage = if (next) currentStrings.audioOutputOn else currentStrings.audioOutputOff,
             )
-        }
-        if (next && _uiState.value.isPlaying) {
-            synthEngine.start()
-        } else {
-            synthEngine.stop()
         }
     }
 
     fun openQueueLyrics(initialTab: Int = 0) {
+        if (_uiState.value.currentSong == null) return
         _uiState.update { it.copy(showQueueLyricsSheet = true, queueLyricsInitialTab = initialTab) }
     }
 
@@ -488,6 +610,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openAddToPlaylist() {
+        if (_uiState.value.currentSong == null) return
         _uiState.update { it.copy(showAddToPlaylistSheet = true) }
     }
 
@@ -548,40 +671,88 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(feedbackMessage = null) }
     }
 
+    private fun startPlayback(song: Song) {
+        audioPlayer.play(
+            song = song,
+            onPrepared = { durationMillis ->
+                val durationSeconds = (durationMillis / 1000).coerceAtLeast(0)
+                _uiState.update { state ->
+                    val currentSong = state.currentSong
+                    if (currentSong?.id != song.id || durationSeconds == 0) {
+                        state
+                    } else {
+                        val updatedSong = currentSong.copy(durationSeconds = durationSeconds)
+                        state.copy(
+                            currentSong = updatedSong,
+                            songs = state.songs.map { if (it.id == updatedSong.id) updatedSong else it },
+                        )
+                    }
+                }
+            },
+            onCompletion = ::onSongCompleted,
+            onError = { exception ->
+                Log.e(TAG, "Unable to play device audio ${song.uri}.", exception)
+                _uiState.update { state ->
+                    if (state.currentSong?.id == song.id) {
+                        state.copy(isPlaying = false, feedbackMessage = currentStrings.trackPlaybackFailed)
+                    } else {
+                        state
+                    }
+                }
+                updatePlaybackLoop(false)
+            },
+        )
+    }
+
+    private fun onSongCompleted() {
+        val state = _uiState.value
+        val currentSong = state.currentSong ?: return
+        if (state.repeatMode == RepeatMode.ONE ||
+            state.repeatMode == RepeatMode.ALL && state.songs.size == 1
+        ) {
+            audioPlayer.seekTo(0)
+            audioPlayer.resume()
+            _uiState.update { it.copy(isPlaying = true, positionSeconds = 0) }
+            return
+        }
+
+        val currentIndex = state.songs.indexOfFirst { it.id == currentSong.id }
+        val hasNext = state.repeatMode == RepeatMode.ALL ||
+            state.shuffleEnabled && state.songs.size > 1 ||
+            currentIndex in 0 until state.songs.lastIndex
+        if (hasNext) {
+            skipNext()
+        } else {
+            _uiState.update {
+                it.copy(isPlaying = false, positionSeconds = currentSong.durationSeconds)
+            }
+            updatePlaybackLoop(false)
+        }
+    }
+
     private fun updatePlaybackLoop(playing: Boolean) {
         if (playing) {
-            if (_uiState.value.isSynthAudioEnabled) {
-                synthEngine.start()
-            }
             if (tickerJob?.isActive != true) {
                 tickerJob = viewModelScope.launch {
-                    while (true) {
-                        delay(1000L)
-                        val s = _uiState.value
-                        if (!s.isPlaying) break
-                        if (s.positionSeconds + 1 >= s.currentSong.durationSeconds) {
-                            when (s.repeatMode) {
-                                RepeatMode.ONE -> _uiState.update { it.copy(positionSeconds = 0) }
-                                RepeatMode.ALL -> skipNext()
-                                RepeatMode.OFF -> {
-                                    val idx = s.songs.indexOfFirst { it.id == s.currentSong.id }
-                                    if (idx < s.songs.lastIndex || s.shuffleEnabled) {
-                                        skipNext()
-                                    } else {
-                                        _uiState.update { it.copy(isPlaying = false, positionSeconds = 0) }
-                                        synthEngine.stop()
-                                        break
-                                    }
+                    while (_uiState.value.isPlaying) {
+                        delay(500L)
+                        val state = _uiState.value
+                        val song = state.currentSong ?: break
+                        if (state.isPlaying) {
+                            val position = audioPlayer.currentPositionMillis() / 1000
+                            _uiState.update {
+                                if (it.currentSong?.id == song.id && it.isPlaying) {
+                                    it.copy(positionSeconds = position.coerceIn(0, song.durationSeconds))
+                                } else {
+                                    it
                                 }
                             }
-                        } else {
-                            _uiState.update { it.copy(positionSeconds = it.positionSeconds + 1) }
                         }
                     }
                 }
             }
         } else {
-            synthEngine.stop()
+            audioPlayer.pause()
             tickerJob?.cancel()
             tickerJob = null
         }
@@ -589,8 +760,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     override fun onCleared() {
         super.onCleared()
-        synthEngine.stop()
+        audioPlayer.release()
         tickerJob?.cancel()
+    }
+
+    private companion object {
+        const val TAG = "MusicViewModel"
     }
 }
 
