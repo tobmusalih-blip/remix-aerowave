@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -15,12 +16,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -34,7 +38,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -46,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.ui.graphics.vector.ImageVector
 import com.example.R
 import com.example.data.Song
 import com.example.ui.components.DeviceAudioStatusCard
@@ -56,7 +64,10 @@ import com.example.ui.components.SongArtworkImage
 import com.example.ui.components.TrackRowCard
 import com.example.ui.components.UserAvatarBadge
 import com.example.ui.i18n.AeroStrings
+import com.example.ui.i18n.songsCountLabel
 import com.example.ui.theme.AeroTheme
+import com.example.ui.theme.GoldCrown
+import com.example.ui.theme.GoldCrownDeep
 import com.example.ui.theme.HeartPink
 import com.example.ui.theme.OnAccentWhite
 import com.example.viewmodel.MusicUiState
@@ -78,23 +89,55 @@ fun HomeScreen(
     onPreviousClick: () -> Unit,
     onNextClick: () -> Unit,
     onFavoriteClick: (Song) -> Unit,
+    onScopedTrackClick: (Song, List<Song>, String, Boolean) -> Unit,
 ) {
     val p = AeroTheme.palette
     val s = AeroStrings.current
     val favoriteSongs = remember(uiState.songs, uiState.favoriteSongIds) {
         uiState.songs.filter { it.id in uiState.favoriteSongIds }
     }
+    var openCollection by remember { mutableStateOf<HomeCollection?>(null) }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize().statusBarsPadding(),
-        contentPadding = PaddingValues(
-            start = 20.dp,
-            end = 20.dp,
-            top = 8.dp,
-            bottom = bottomPadding.calculateBottomPadding(),
-        ),
-        verticalArrangement = Arrangement.spacedBy(18.dp),
-    ) {
+    if (openCollection != null) {
+        BackHandler { openCollection = null }
+        val collection = requireNotNull(openCollection)
+        val collectionSongs = when (collection) {
+            HomeCollection.FAVORITES -> favoriteSongs
+            HomeCollection.RECENTLY_ADDED -> uiState.songs
+        }
+        val title = when (collection) {
+            HomeCollection.FAVORITES -> s.favoritesTitle
+            HomeCollection.RECENTLY_ADDED -> s.recentlyAddedTitle
+        }
+        HomeCollectionScreen(
+            uiState = uiState,
+            title = title,
+            songs = collectionSongs,
+            isFavorites = collection == HomeCollection.FAVORITES,
+            bottomPadding = bottomPadding,
+            onBack = { openCollection = null },
+            onSongClick = { song -> onScopedTrackClick(song, collectionSongs, title, true) },
+            onSongPlayClick = { song -> onScopedTrackClick(song, collectionSongs, title, false) },
+            onPlayAll = {
+                collectionSongs.firstOrNull()?.let { song ->
+                    onScopedTrackClick(song, collectionSongs, title, true)
+                }
+            },
+            onRequestAudioPermission = onRequestAudioPermission,
+            onOpenAppSettings = onOpenAppSettings,
+            onRetryAudioScan = onRetryAudioScan,
+        )
+    } else {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().statusBarsPadding(),
+            contentPadding = PaddingValues(
+                start = 20.dp,
+                end = 20.dp,
+                top = 8.dp,
+                bottom = bottomPadding.calculateBottomPadding(),
+            ),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+        ) {
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -182,16 +225,191 @@ fun HomeScreen(
         }
 
         item {
-            SectionTitle(
+            HomeLibraryCard(
                 title = s.favoritesTitle,
-                modifier = Modifier.testTag("home_favorites_section"),
+                songCount = favoriteSongs.size,
+                icon = Icons.Rounded.Favorite,
+                iconTint = HeartPink,
+                testTag = "home_favorites_card",
+                onClick = { openCollection = HomeCollection.FAVORITES },
+                onPlayClick = {
+                    favoriteSongs.firstOrNull()?.let { song ->
+                        onScopedTrackClick(song, favoriteSongs, s.favoritesTitle, true)
+                    }
+                },
             )
         }
-        if (favoriteSongs.isEmpty()) {
-            item {
-                GlassCard(
-                    modifier = Modifier.fillMaxWidth().testTag("home_favorites_empty"),
+
+        item {
+            HomeLibraryCard(
+                title = s.recentlyAddedTitle,
+                songCount = uiState.songs.size,
+                icon = Icons.Rounded.History,
+                iconTint = GoldCrown,
+                testTag = "home_recently_added_card",
+                onClick = { openCollection = HomeCollection.RECENTLY_ADDED },
+                onPlayClick = {
+                    uiState.songs.firstOrNull()?.let { song ->
+                        onScopedTrackClick(song, uiState.songs, s.recentlyAddedTitle, true)
+                    }
+                },
+            )
+        }
+        }
+    }
+}
+
+@Composable
+private fun HomeLibraryCard(
+    title: String,
+    songCount: Int,
+    icon: ImageVector,
+    iconTint: androidx.compose.ui.graphics.Color,
+    testTag: String,
+    onClick: () -> Unit,
+    onPlayClick: () -> Unit,
+) {
+    val p = AeroTheme.palette
+    val s = AeroStrings.current
+    GlassCard(
+        shape = RoundedCornerShape(24.dp),
+        borderColor = GoldCrown.copy(alpha = if (p.isDark) 0.42f else 0.3f),
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().testTag(testTag),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .clip(RoundedCornerShape(17.dp))
+                    .background(GoldCrown.copy(alpha = if (p.isDark) 0.14f else 0.2f))
+                    .border(1.dp, GoldCrown.copy(alpha = 0.48f), RoundedCornerShape(17.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier.size(26.dp),
+                )
+            }
+            Spacer(modifier = Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        color = p.textPrimary,
+                    ),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(modifier = Modifier.height(3.dp))
+                Text(
+                    text = s.songsCountLabel(songCount),
+                    style = MaterialTheme.typography.bodySmall.copy(color = p.textSecondary),
+                )
+            }
+            IconButton(
+                onClick = onPlayClick,
+                enabled = songCount > 0,
+                modifier = Modifier.testTag("${testTag}_play"),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(CircleShape)
+                        .background(
+                            androidx.compose.ui.graphics.Brush.linearGradient(
+                                listOf(GoldCrown, GoldCrownDeep),
+                            ),
+                        ),
+                    contentAlignment = Alignment.Center,
                 ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = stringResource(R.string.cd_play),
+                        tint = OnAccentWhite,
+                        modifier = Modifier.size(23.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeCollectionScreen(
+    uiState: MusicUiState,
+    title: String,
+    songs: List<Song>,
+    isFavorites: Boolean,
+    bottomPadding: PaddingValues,
+    onBack: () -> Unit,
+    onSongClick: (Song) -> Unit,
+    onSongPlayClick: (Song) -> Unit,
+    onPlayAll: () -> Unit,
+    onRequestAudioPermission: () -> Unit,
+    onOpenAppSettings: () -> Unit,
+    onRetryAudioScan: () -> Unit,
+) {
+    val p = AeroTheme.palette
+    val s = AeroStrings.current
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().statusBarsPadding(),
+        contentPadding = PaddingValues(
+            start = 20.dp,
+            end = 20.dp,
+            top = 8.dp,
+            bottom = bottomPadding.calculateBottomPadding(),
+        ),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onBack, modifier = Modifier.testTag("home_collection_back")) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = stringResource(R.string.cd_close),
+                        tint = p.iconPrimary,
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.headlineSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            color = p.textPrimary,
+                        ),
+                    )
+                    Text(
+                        text = s.songsCountLabel(songs.size),
+                        style = MaterialTheme.typography.bodySmall.copy(color = p.textSecondary),
+                    )
+                }
+                IconButton(
+                    onClick = onPlayAll,
+                    enabled = songs.isNotEmpty(),
+                    modifier = Modifier.testTag("home_collection_play_all"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = stringResource(R.string.cd_play),
+                        tint = if (songs.isNotEmpty()) GoldCrown else p.iconMuted,
+                    )
+                }
+            }
+        }
+
+        if (songs.isEmpty() && isFavorites) {
+            item {
+                GlassCard(modifier = Modifier.fillMaxWidth().testTag("home_collection_empty")) {
                     Text(
                         text = s.noFavoriteSongs,
                         style = MaterialTheme.typography.bodyMedium.copy(color = p.textSecondary),
@@ -199,25 +417,7 @@ fun HomeScreen(
                     )
                 }
             }
-        } else {
-            items(favoriteSongs, key = { "favorite_${it.id}" }) { song ->
-                TrackRowCard(
-                    song = song,
-                    isCurrentSong = uiState.currentSong?.id == song.id,
-                    isPlaying = uiState.isPlaying,
-                    onClick = { onTrackClick(song) },
-                    onPlayClick = { onTrackPlayClick(song) },
-                )
-            }
-        }
-
-        item {
-            SectionTitle(
-                title = s.recentlyAddedTitle,
-                modifier = Modifier.testTag("home_recently_added_section"),
-            )
-        }
-        if (uiState.songs.isEmpty()) {
+        } else if (songs.isEmpty()) {
             item {
                 DeviceAudioStatusCard(
                     uiState = uiState,
@@ -227,17 +427,22 @@ fun HomeScreen(
                 )
             }
         } else {
-            items(uiState.songs.take(RECENT_TRACK_COUNT), key = { "recent_${it.id}" }) { song ->
+            items(songs, key = { "collection_${it.id}" }) { song ->
                 TrackRowCard(
                     song = song,
                     isCurrentSong = uiState.currentSong?.id == song.id,
                     isPlaying = uiState.isPlaying,
-                    onClick = { onTrackClick(song) },
-                    onPlayClick = { onTrackPlayClick(song) },
+                    onClick = { onSongClick(song) },
+                    onPlayClick = { onSongPlayClick(song) },
                 )
             }
         }
     }
+}
+
+private enum class HomeCollection {
+    FAVORITES,
+    RECENTLY_ADDED,
 }
 
 @Composable

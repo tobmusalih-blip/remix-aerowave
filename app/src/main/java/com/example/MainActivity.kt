@@ -177,6 +177,14 @@ fun AeroWaveApp(
                         onPreviousClick = viewModel::skipPrevious,
                         onNextClick = viewModel::skipNext,
                         onFavoriteClick = { song -> viewModel.toggleFavorite(song.id) },
+                        onScopedTrackClick = { song, queue, contextLabel, openPlayer ->
+                            viewModel.playSong(
+                                song = song,
+                                contextLabel = contextLabel,
+                                openPlayer = openPlayer,
+                                queue = queue,
+                            )
+                        },
                     )
 
                     BottomTab.EXPLORE -> ExploreScreen(
