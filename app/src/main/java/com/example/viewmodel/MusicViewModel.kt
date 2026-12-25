@@ -748,13 +748,17 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update {
             it.copy(
                 activePlanId = planId,
-                feedbackMessage = "AeroWave $planName trial activated!",
+                feedbackMessage = "MUVY $planName trial activated!",
             )
         }
     }
 
     fun clearFeedback() {
         _uiState.update { it.copy(feedbackMessage = null) }
+    }
+
+    fun showFeedbackMessage(message: String) {
+        _uiState.update { it.copy(feedbackMessage = message) }
     }
 
     private fun startPlayback(queue: List<Song>, index: Int, playWhenReady: Boolean = true) {

@@ -524,7 +524,7 @@ class MusicPlaybackService : Service() {
         private const val REQUEST_PLAY_PAUSE = 3
         private const val REQUEST_NEXT = 4
         private const val SKIP_DEBOUNCE_MILLIS = 250L
-        private const val SESSION_TAG = "AeroWavePlayback"
+        private const val SESSION_TAG = "MUVYPlayback"
         private const val TAG = "MusicPlaybackService"
     }
 }

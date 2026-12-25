@@ -153,6 +153,23 @@ data class AppStrings(
     val settingsRights: String,
     val settingsDeveloper: String,
     val settingsLocalFilesNotice: String,
+
+    // Navigation drawer
+    val drawerFree: String,
+    val drawerTimer: String,
+    val drawerQueue: String,
+    val drawerDeveloperSupport: String,
+    val drawerChangeLanguage: String,
+    val drawerRate: String,
+    val drawerPrivacy: String,
+    val drawerShare: String,
+    val drawerContact: String,
+    val drawerActionUnavailable: String,
+    val drawerTimerUnavailable: String,
+    val drawerPrivacyUnavailable: String,
+    val drawerContactUnavailable: String,
+    val drawerQueueUnavailable: String,
+    val drawerShareText: String,
 )
 
 private val EnglishStrings = AppStrings(
@@ -164,8 +181,8 @@ private val EnglishStrings = AppStrings(
     navSettings = "Settings",
     navSectionTitle = "Navigation",
 
-    memberLabel = "AeroWave Premium",
-    listenerLabel = "AeroWave Listener",
+    memberLabel = "MUVY Premium",
+    listenerLabel = "MUVY Listener",
     appearanceTitle = "Appearance",
     modeLight = "Light",
     modeDark = "Dark",
@@ -188,7 +205,7 @@ private val EnglishStrings = AppStrings(
     recentlyAddedTitle = "Recently Added",
     browseDeviceAudio = "Browse device audio",
     audioPermissionTitle = "Allow audio access",
-    audioPermissionBody = "AeroWave needs access to audio files on this device.",
+    audioPermissionBody = "MUVY needs access to audio files on this device.",
     grantAudioPermission = "Grant access",
     openAppSettings = "Settings",
     loadingAudio = "Scanning device audio...",
@@ -228,7 +245,7 @@ private val EnglishStrings = AppStrings(
 
     exploreSubtitle = "Browse audio files stored on this device.",
 
-    premiumTitle = "AeroWave Premium",
+    premiumTitle = "MUVY Premium",
     premiumSubtitle = "Lossless audio, zero ads & dreamy offline vibes",
     perkLossless = "Lossless",
     perkOffline = "Offline",
@@ -243,7 +260,7 @@ private val EnglishStrings = AppStrings(
     perMonth = "/mo",
     startTrialCta = "Start 1-Month Free Trial",
     planActiveSuffix = "Plan Active",
-    explorePremiumCta = "Explore AeroWave Premium",
+    explorePremiumCta = "Explore MUVY Premium",
 
     equalizerTitle = "Equalizer",
     bassBoost = "Bass Boost",
@@ -265,7 +282,7 @@ private val EnglishStrings = AppStrings(
     favoritesStat = "Favorites",
     presetPrefix = "Preset",
     freeListenerDesc = "Free Listener · Upgrade anytime",
-    premiumMemberDesc = "AeroWave Premium Member",
+    premiumMemberDesc = "MUVY Premium Member",
 
     settingsTitle = "Settings",
     settingsBack = "Back",
@@ -273,11 +290,27 @@ private val EnglishStrings = AppStrings(
     settingsStandard = "Standard list",
     settingsCompact = "Compact cards",
     settingsGrid = "Large artwork grid",
-    settingsCredits = "About AeroWave",
+    settingsCredits = "About MUVY",
     settingsAppVersion = "Version",
-    settingsRights = "© 2026 AeroWave. All rights reserved.",
-    settingsDeveloper = "Developed by the AeroWave team",
-    settingsLocalFilesNotice = "Audio files stay on your device. AeroWave reads local files only after you grant access.",
+    settingsRights = "© 2026 MUVY. All rights reserved.",
+    settingsDeveloper = "Developed by the MUVY team",
+    settingsLocalFilesNotice = "Audio files stay on your device. MUVY reads local files only after you grant access.",
+
+    drawerFree = "Free",
+    drawerTimer = "Timer",
+    drawerQueue = "Queue",
+    drawerDeveloperSupport = "Support the developer",
+    drawerChangeLanguage = "Change language",
+    drawerRate = "Rate",
+    drawerPrivacy = "Privacy policy",
+    drawerShare = "Share",
+    drawerContact = "Contact us",
+    drawerActionUnavailable = "This action isn't available right now.",
+    drawerTimerUnavailable = "No timer app is available on this device.",
+    drawerPrivacyUnavailable = "The privacy policy link isn't available yet.",
+    drawerContactUnavailable = "Contact details aren't available yet.",
+    drawerQueueUnavailable = "Play a song first to open the queue.",
+    drawerShareText = "Listen with MUVY — music on your device.",
 )
 
 private val ArabicStrings = AppStrings(
@@ -290,7 +323,7 @@ private val ArabicStrings = AppStrings(
     navSectionTitle = "التنقل",
 
     memberLabel = "عضو بريميوم",
-    listenerLabel = "مستمع AeroWave",
+    listenerLabel = "مستمع MUVY",
     appearanceTitle = "المظهر",
     modeLight = "فاتح",
     modeDark = "داكن",
@@ -313,7 +346,7 @@ private val ArabicStrings = AppStrings(
     recentlyAddedTitle = "أحدث الأغاني المضافة",
     browseDeviceAudio = "تصفح ملفات الجهاز",
     audioPermissionTitle = "السماح بالوصول إلى الصوت",
-    audioPermissionBody = "يحتاج AeroWave إلى إذن لقراءة الملفات الصوتية على هذا الجهاز.",
+    audioPermissionBody = "يحتاج MUVY إلى إذن لقراءة الملفات الصوتية على هذا الجهاز.",
     grantAudioPermission = "منح الإذن",
     openAppSettings = "الإعدادات",
     loadingAudio = "جارٍ البحث عن الملفات الصوتية...",
@@ -353,7 +386,7 @@ private val ArabicStrings = AppStrings(
 
     exploreSubtitle = "تصفّح الملفات الصوتية المخزنة على هذا الجهاز.",
 
-    premiumTitle = "AeroWave بريميوم",
+    premiumTitle = "MUVY بريميوم",
     premiumSubtitle = "صوت نقي بدون إعلانات واستماع بدون إنترنت",
     perkLossless = "صوت نقي",
     perkOffline = "أوفلاين",
@@ -368,7 +401,7 @@ private val ArabicStrings = AppStrings(
     perMonth = "/شهر",
     startTrialCta = "ابدأ تجربة مجانية لمدة شهر",
     planActiveSuffix = "مفعّلة الآن",
-    explorePremiumCta = "استكشف AeroWave بريميوم",
+    explorePremiumCta = "استكشف MUVY بريميوم",
 
     equalizerTitle = "المعادل الصوتي",
     bassBoost = "تعزيز الجهير (Bass)",
@@ -390,7 +423,7 @@ private val ArabicStrings = AppStrings(
     favoritesStat = "المفضلة",
     presetPrefix = "الوضع",
     freeListenerDesc = "باقة مجانية · يمكنك الترقية بأي وقت",
-    premiumMemberDesc = "عضو AeroWave بريميوم",
+    premiumMemberDesc = "عضو MUVY بريميوم",
 
     settingsTitle = "الإعدادات",
     settingsBack = "رجوع",
@@ -398,11 +431,27 @@ private val ArabicStrings = AppStrings(
     settingsStandard = "قائمة قياسية",
     settingsCompact = "بطاقات مدمجة",
     settingsGrid = "شبكة بأغلفة كبيرة",
-    settingsCredits = "حول AeroWave",
+    settingsCredits = "حول MUVY",
     settingsAppVersion = "الإصدار",
-    settingsRights = "© 2026 AeroWave. جميع الحقوق محفوظة.",
-    settingsDeveloper = "تطوير فريق AeroWave",
-    settingsLocalFilesNotice = "تبقى الملفات الصوتية على جهازك. لا يصل AeroWave إلى الملفات المحلية إلا بعد منح الإذن.",
+    settingsRights = "© 2026 MUVY. جميع الحقوق محفوظة.",
+    settingsDeveloper = "تطوير فريق MUVY",
+    settingsLocalFilesNotice = "تبقى الملفات الصوتية على جهازك. لا يصل MUVY إلى الملفات المحلية إلا بعد منح الإذن.",
+
+    drawerFree = "مجاني",
+    drawerTimer = "المؤقت",
+    drawerQueue = "قائمة الانتظار",
+    drawerDeveloperSupport = "دعم المطور",
+    drawerChangeLanguage = "تغيير اللغة",
+    drawerRate = "تقييم",
+    drawerPrivacy = "سياسة الخصوصية",
+    drawerShare = "مشاركة",
+    drawerContact = "تواصل معنا",
+    drawerActionUnavailable = "هذا الإجراء غير متاح حالياً.",
+    drawerTimerUnavailable = "لا يتوفر تطبيق مؤقت على هذا الجهاز.",
+    drawerPrivacyUnavailable = "رابط سياسة الخصوصية غير متاح حالياً.",
+    drawerContactUnavailable = "معلومات التواصل غير متاحة حالياً.",
+    drawerQueueUnavailable = "شغّل أغنية أولاً لفتح قائمة الانتظار.",
+    drawerShareText = "استمع مع MUVY — موسيقى على جهازك.",
 )
 
 fun stringsForLanguage(language: AppLanguage): AppStrings = when (language) {

@@ -8,4 +8,5 @@
     <color name="aero_magenta">#FFE58AC9</color>
     <color name="white">#FFFFFFFF</color>
     <color name="black">#FF000000</color>
+    <color name="muvy_splash_background">#FF03050A</color>
 </resources>

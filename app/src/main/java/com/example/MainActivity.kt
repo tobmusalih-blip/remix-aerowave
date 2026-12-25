@@ -2,11 +2,13 @@ package com.example
 
 import android.Manifest
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.AlarmClock
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -26,6 +28,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -33,11 +37,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.content.ContextCompat
@@ -46,10 +55,10 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.BottomTab
 import com.example.data.SongDisplayMode
 import com.example.ui.components.FrostedBottomNavBar
-import com.example.ui.components.FrostedSideDrawerOverlay
 import com.example.ui.components.GlassCard
 import com.example.ui.components.IridescentBackground
 import com.example.ui.components.MiniPlayerBar
+import com.example.ui.components.MuvySideNavigationDrawer
 import com.example.ui.screens.AddToPlaylistBottomSheet
 import com.example.ui.screens.CreatePlaylistDialog
 import com.example.ui.screens.EqualizerBottomSheet
@@ -58,6 +67,7 @@ import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.NotificationsBottomSheet
 import com.example.ui.screens.NowPlayingScreen
+import com.example.ui.screens.MuvySplashScreen
 import com.example.ui.screens.PlaylistDetailBottomSheet
 import com.example.ui.screens.PremiumScreen
 import com.example.ui.screens.ProfileMenuBottomSheet
@@ -86,6 +96,7 @@ fun AeroWaveApp(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val view = LocalView.current
+    var showSplash by remember { mutableStateOf(true) }
     val isDark = uiState.themeMode == AppThemeMode.DARK
     val audioPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         Manifest.permission.READ_MEDIA_AUDIO
@@ -113,18 +124,24 @@ fun AeroWaveApp(
         )
     }
 
-    LaunchedEffect(audioPermission) {
+    LaunchedEffect(audioPermission, showSplash) {
+        if (showSplash) return@LaunchedEffect
         val granted = ContextCompat.checkSelfPermission(context, audioPermission) == PackageManager.PERMISSION_GRANTED
         viewModel.onAudioPermissionResult(granted)
         if (!granted) requestAudioPermission()
+    }
+
+    LaunchedEffect(Unit) {
+        delay(480L)
+        showSplash = false
     }
 
     // Keep system status/navigation bar icon colors synced with Light/Dark mode
     SideEffect {
         val window = (view.context as? Activity)?.window ?: return@SideEffect
         val controller = WindowCompat.getInsetsController(window, view)
-        controller.isAppearanceLightStatusBars = !isDark
-        controller.isAppearanceLightNavigationBars = !isDark
+        controller.isAppearanceLightStatusBars = !isDark && !showSplash
+        controller.isAppearanceLightNavigationBars = !isDark && !showSplash
     }
 
     LaunchedEffect(uiState.feedbackMessage) {
@@ -142,6 +159,42 @@ fun AeroWaveApp(
         val p = AeroTheme.palette
         val s = com.example.ui.i18n.AeroStrings.current
         val listBottomPadding = PaddingValues(bottom = 176.dp)
+
+        fun launchExternalActivity(intent: Intent): Boolean {
+            return try {
+                context.startActivity(intent)
+                true
+            } catch (exception: ActivityNotFoundException) {
+                false
+            } catch (exception: SecurityException) {
+                false
+            }
+        }
+
+        fun openStoreListing() {
+            val packageId = context.packageName
+            val marketIntent = Intent(
+                Intent.ACTION_VIEW,
+                Uri.parse("market://details?id=$packageId"),
+            )
+            val webIntent = Intent(
+                Intent.ACTION_VIEW,
+                Uri.parse("https://play.google.com/store/apps/details?id=$packageId"),
+            )
+            if (!launchExternalActivity(marketIntent) && !launchExternalActivity(webIntent)) {
+                viewModel.showFeedbackMessage(s.drawerActionUnavailable)
+            }
+        }
+
+        fun safelyRunDrawerAction(fallbackMessage: String, action: () -> Unit) {
+            try {
+                action()
+            } catch (exception: ActivityNotFoundException) {
+                viewModel.showFeedbackMessage(fallbackMessage)
+            } catch (exception: SecurityException) {
+                viewModel.showFeedbackMessage(fallbackMessage)
+            }
+        }
 
         IridescentBackground(modifier = Modifier.fillMaxSize()) {
             if (uiState.isSettingsScreenOpen) {
@@ -298,20 +351,74 @@ fun AeroWaveApp(
             }
 
             // Frosted Slide-Over Side Navigation Drawer (Appearance + Language + Themes)
-            FrostedSideDrawerOverlay(
+            MuvySideNavigationDrawer(
                 isOpen = uiState.isSideDrawerOpen,
                 activeTab = uiState.activeTab,
-                themeMode = uiState.themeMode,
-                accentTheme = uiState.accentTheme,
-                language = uiState.appLanguage,
-                isPremiumActive = uiState.activePlanId != null,
                 onDismiss = viewModel::closeSideDrawer,
-                onSelectMode = viewModel::setThemeMode,
-                onSelectLanguage = viewModel::setLanguage,
-                onSelectTheme = viewModel::setAccentTheme,
-                onNavigateTab = viewModel::selectTab,
-                onOpenEqualizer = viewModel::openEqualizer,
-                onOpenSettings = viewModel::openSettings,
+                onNavigateHome = {
+                    safelyRunDrawerAction(s.drawerActionUnavailable) {
+                        viewModel.selectTab(BottomTab.HOME)
+                    }
+                },
+                onOpenSettings = {
+                    safelyRunDrawerAction(s.drawerActionUnavailable, viewModel::openSettings)
+                },
+                onOpenTimer = {
+                    safelyRunDrawerAction(s.drawerTimerUnavailable) {
+                        val intent = Intent(AlarmClock.ACTION_SET_TIMER)
+                            .putExtra(AlarmClock.EXTRA_LENGTH, 5 * 60)
+                            .putExtra(AlarmClock.EXTRA_SKIP_UI, false)
+                        if (!launchExternalActivity(intent)) {
+                            viewModel.showFeedbackMessage(s.drawerTimerUnavailable)
+                        }
+                    }
+                },
+                onOpenQueue = {
+                    safelyRunDrawerAction(s.drawerQueueUnavailable) {
+                        if (uiState.currentSong == null) {
+                            viewModel.showFeedbackMessage(s.drawerQueueUnavailable)
+                        } else {
+                            viewModel.openQueueLyrics()
+                        }
+                    }
+                },
+                onSupportDeveloper = {
+                    safelyRunDrawerAction(s.drawerActionUnavailable, ::openStoreListing)
+                },
+                onToggleLanguage = {
+                    safelyRunDrawerAction(s.drawerActionUnavailable) {
+                        val nextLanguage = if (uiState.appLanguage == com.example.ui.i18n.AppLanguage.AR) {
+                            com.example.ui.i18n.AppLanguage.EN
+                        } else {
+                            com.example.ui.i18n.AppLanguage.AR
+                        }
+                        viewModel.setLanguage(nextLanguage)
+                    }
+                },
+                onRateApp = {
+                    safelyRunDrawerAction(s.drawerActionUnavailable, ::openStoreListing)
+                },
+                onPrivacyPolicy = {
+                    safelyRunDrawerAction(s.drawerPrivacyUnavailable) {
+                        viewModel.showFeedbackMessage(s.drawerPrivacyUnavailable)
+                    }
+                },
+                onShareApp = {
+                    safelyRunDrawerAction(s.drawerActionUnavailable) {
+                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, s.drawerShareText)
+                        }
+                        if (!launchExternalActivity(Intent.createChooser(shareIntent, s.drawerShare))) {
+                            viewModel.showFeedbackMessage(s.drawerActionUnavailable)
+                        }
+                    }
+                },
+                onContactUs = {
+                    safelyRunDrawerAction(s.drawerContactUnavailable) {
+                        viewModel.showFeedbackMessage(s.drawerContactUnavailable)
+                    }
+                },
             )
             }
 
@@ -341,6 +448,26 @@ fun AeroWaveApp(
                             modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
                         )
                     }
+                }
+            }
+
+            AnimatedVisibility(
+                visible = showSplash,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier.fillMaxSize().zIndex(1f),
+            ) {
+                androidx.compose.foundation.layout.Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clickable(
+                            indication = null,
+                            interactionSource = remember { MutableInteractionSource() },
+                            onClick = {},
+                        )
+                        .testTag("muvy_splash_overlay"),
+                ) {
+                    MuvySplashScreen()
                 }
             }
         }

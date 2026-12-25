@@ -2,12 +2,12 @@ package com.example.ui.components
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,48 +25,37 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.LibraryMusic
-import androidx.compose.material.icons.outlined.WorkspacePremium
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DarkMode
-import androidx.compose.material.icons.rounded.Equalizer
-import androidx.compose.material.icons.rounded.Explore
-import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Language
-import androidx.compose.material.icons.rounded.LibraryMusic
-import androidx.compose.material.icons.rounded.LightMode
-import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.WorkspacePremium
+import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.ShoppingCart
+import androidx.compose.material.icons.outlined.ThumbUp
+import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -75,29 +64,30 @@ import com.example.R
 import com.example.data.BottomTab
 import com.example.ui.i18n.AeroStrings
 import com.example.ui.i18n.AppLanguage
-import com.example.ui.i18n.themeTitle
-import com.example.ui.theme.AeroTheme
-import com.example.ui.theme.AppAccentTheme
-import com.example.ui.theme.AppThemeMode
-import com.example.ui.theme.OnAccentWhite
+
+private val DrawerSurface = Color(0xFF101114)
+private val DrawerHeader = Color(0xFF050608)
+private val DrawerText = Color(0xFFF7F8FC)
+private val DrawerMuted = Color(0xFFA8ACB7)
+private val DrawerAccent = Color(0xFF16D9F5)
 
 @Composable
 fun FrostedSideDrawerOverlay(
     isOpen: Boolean,
     activeTab: BottomTab,
-    themeMode: AppThemeMode,
-    accentTheme: AppAccentTheme,
     language: AppLanguage,
-    isPremiumActive: Boolean,
     onDismiss: () -> Unit,
-    onSelectMode: (AppThemeMode) -> Unit,
-    onSelectLanguage: (AppLanguage) -> Unit,
-    onSelectTheme: (AppAccentTheme) -> Unit,
-    onNavigateTab: (BottomTab) -> Unit,
-    onOpenEqualizer: () -> Unit,
+    onNavigateHome: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenTimer: () -> Unit,
+    onOpenQueue: () -> Unit,
+    onSupportDeveloper: () -> Unit,
+    onToggleLanguage: () -> Unit,
+    onRateApp: () -> Unit,
+    onPrivacyPolicy: () -> Unit,
+    onShareApp: () -> Unit,
+    onContactUs: () -> Unit,
 ) {
-    val p = AeroTheme.palette
     val s = AeroStrings.current
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
 
@@ -108,13 +98,13 @@ fun FrostedSideDrawerOverlay(
     Box(modifier = Modifier.fillMaxSize()) {
         AnimatedVisibility(
             visible = isOpen,
-            enter = fadeIn(tween(220)),
-            exit = fadeOut(tween(200)),
+            enter = fadeIn(tween(180)),
+            exit = fadeOut(tween(160)),
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(p.scrim)
+                    .background(Color(0x99000000))
                     .clickable(
                         indication = null,
                         interactionSource = remember { MutableInteractionSource() },
@@ -124,376 +114,176 @@ fun FrostedSideDrawerOverlay(
             )
         }
 
-        // Slide from RIGHT in Arabic RTL, and from LEFT in English LTR
         AnimatedVisibility(
             visible = isOpen,
-            enter = slideInHorizontally(tween(240)) { fullW -> if (isRtl) fullW else -fullW },
-            exit = slideOutHorizontally(tween(200)) { fullW -> if (isRtl) fullW else -fullW },
+            enter = slideInHorizontally(tween(220)) { width -> if (isRtl) width else -width },
+            exit = slideOutHorizontally(tween(180)) { width -> if (isRtl) width else -width },
             modifier = Modifier.align(Alignment.CenterStart),
         ) {
             val drawerShape = RoundedCornerShape(
-                topStart = if (isRtl) 28.dp else 0.dp,
-                bottomStart = if (isRtl) 28.dp else 0.dp,
-                topEnd = if (isRtl) 0.dp else 28.dp,
-                bottomEnd = if (isRtl) 0.dp else 28.dp,
+                topStart = if (isRtl) 22.dp else 0.dp,
+                bottomStart = if (isRtl) 22.dp else 0.dp,
+                topEnd = if (isRtl) 0.dp else 22.dp,
+                bottomEnd = if (isRtl) 0.dp else 22.dp,
             )
-            Box(
+            Column(
                 modifier = Modifier
                     .fillMaxHeight()
-                    .widthIn(min = 288.dp, max = 324.dp)
-                    .fillMaxWidth(0.84f)
-                    .shadow(24.dp, drawerShape, spotColor = p.accentPrimary.copy(alpha = 0.28f))
+                    .widthIn(min = 288.dp, max = 360.dp)
+                    .fillMaxWidth(0.88f)
+                    .shadow(24.dp, drawerShape)
                     .clip(drawerShape)
-                    .background(Brush.verticalGradient(listOf(p.sheetTop, p.sheetBottom)))
-                    .border(1.dp, p.glassBorder, drawerShape)
+                    .background(DrawerSurface)
+                    .border(1.dp, Color.White.copy(alpha = 0.08f), drawerShape)
                     .statusBarsPadding()
                     .navigationBarsPadding()
+                    .verticalScroll(rememberScrollState())
                     .testTag("side_navigation_drawer"),
             ) {
                 Column(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 20.dp, vertical = 14.dp),
+                        .fillMaxWidth()
+                        .background(DrawerHeader)
+                        .padding(top = 20.dp, bottom = 24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    // Profile Header + Close Button
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        UserAvatarBadge(size = 48.dp)
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.greeting_user_name),
-                                    style = MaterialTheme.typography.titleMedium.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        color = p.textPrimary,
-                                    ),
-                                )
-                                GoldCrownBadge(size = 18.dp)
-                            }
-                            Text(
-                                text = if (isPremiumActive) s.memberLabel else s.listenerLabel,
-                                style = MaterialTheme.typography.bodySmall.copy(color = p.textSecondary),
-                            )
-                        }
-                        IconButton(
-                            onClick = onDismiss,
-                            modifier = Modifier.testTag("drawer_close_button"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = stringResource(R.string.cd_close),
-                                tint = p.iconPrimary,
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(18.dp))
-
-                    // 1. Light / Dark Segmented Switch
+                    Image(
+                        painter = painterResource(R.drawable.muvy_splash_ghost),
+                        contentDescription = "MUVY",
+                        modifier = Modifier.size(136.dp),
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = s.appearanceTitle,
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            color = p.textSecondary,
-                            fontWeight = FontWeight.SemiBold,
-                        ),
+                        text = "MUVY",
+                        color = DrawerText,
+                        fontSize = 26.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 2.sp,
                     )
                     Spacer(modifier = Modifier.height(8.dp))
-                    GlassCard(
-                        shape = RoundedCornerShape(24.dp),
-                        fillAlphaTop = p.glassFillSubtle,
-                        fillAlphaBottom = p.glassFillBottom,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            SegmentPillButton(
-                                label = s.modeLight,
-                                icon = Icons.Rounded.LightMode,
-                                selected = themeMode == AppThemeMode.LIGHT,
-                                onClick = { onSelectMode(AppThemeMode.LIGHT) },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("mode_toggle_light"),
-                            )
-                            SegmentPillButton(
-                                label = s.modeDark,
-                                icon = Icons.Rounded.DarkMode,
-                                selected = themeMode == AppThemeMode.DARK,
-                                onClick = { onSelectMode(AppThemeMode.DARK) },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("mode_toggle_dark"),
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    // 2. Language Selector (English / العربية) with instant RTL/LTR switch
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Language,
-                            contentDescription = null,
-                            tint = p.accentPrimary,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Text(
-                            text = s.languageTitle,
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                color = p.textSecondary,
-                                fontWeight = FontWeight.SemiBold,
-                            ),
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    GlassCard(
-                        shape = RoundedCornerShape(24.dp),
-                        fillAlphaTop = p.glassFillSubtle,
-                        fillAlphaBottom = p.glassFillBottom,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            AppLanguage.entries.forEach { langOption ->
-                                SegmentPillButton(
-                                    label = langOption.nativeLabel,
-                                    icon = null,
-                                    selected = language == langOption,
-                                    onClick = { onSelectLanguage(langOption) },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("lang_toggle_${langOption.code}"),
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(18.dp))
-
-                    // 3. Themes Section (5 Selectable Swatches)
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Palette,
-                            contentDescription = null,
-                            tint = p.accentPrimary,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Text(
-                            text = s.themesTitle,
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                color = p.textSecondary,
-                                fontWeight = FontWeight.SemiBold,
-                            ),
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        AppAccentTheme.entries.forEach { themeOption ->
-                            ThemeSwatchRow(
-                                label = s.themeTitle(themeOption),
-                                option = themeOption,
-                                selected = accentTheme == themeOption,
-                                onClick = { onSelectTheme(themeOption) },
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(16.dp))
-                    HorizontalDivider(color = p.glassBorder.copy(alpha = 0.7f))
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    // 4. Navigation Links synced with bottom bar
                     Text(
-                        text = s.navSectionTitle,
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            color = p.textSecondary,
-                            fontWeight = FontWeight.SemiBold,
-                        ),
+                        text = s.drawerFree,
+                        color = DrawerText,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(Color(0xFFE93C66))
+                            .padding(horizontal = 18.dp, vertical = 5.dp),
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
+                }
 
-                    BottomTab.entries.forEach { tab ->
-                        val selected = activeTab == tab
-                        val icon = when (tab) {
-                            BottomTab.HOME -> if (selected) Icons.Rounded.Home else Icons.Outlined.Home
-                            BottomTab.EXPLORE -> if (selected) Icons.Rounded.Explore else Icons.Outlined.Explore
-                            BottomTab.LIBRARY -> if (selected) Icons.Rounded.LibraryMusic else Icons.Outlined.LibraryMusic
-                            BottomTab.PREMIUM -> if (selected) Icons.Rounded.WorkspacePremium else Icons.Outlined.WorkspacePremium
-                        }
-                        val tabLabel = when (tab) {
-                            BottomTab.HOME -> s.navHome
-                            BottomTab.EXPLORE -> s.navExplore
-                            BottomTab.LIBRARY -> s.navLibrary
-                            BottomTab.PREMIUM -> s.navPremium
-                        }
-                        DrawerNavRow(
-                            label = tabLabel,
-                            icon = icon,
-                            selected = selected,
-                            onClick = {
-                                onNavigateTab(tab)
-                                onDismiss()
-                            },
-                            tag = "drawer_nav_${tab.name.lowercase()}",
-                        )
-                    }
-
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
                     DrawerNavRow(
-                        label = s.navEqualizer,
-                        icon = Icons.Rounded.Equalizer,
-                        selected = false,
+                        label = s.navHome,
+                        icon = Icons.Outlined.Home,
+                        selected = activeTab == BottomTab.HOME,
+                        tag = "drawer_nav_home",
                         onClick = {
                             onDismiss()
-                            onOpenEqualizer()
+                            onNavigateHome()
                         },
-                        tag = "drawer_nav_equalizer",
                     )
                     DrawerNavRow(
+                        label = s.drawerTimer,
+                        icon = Icons.Outlined.Timer,
+                        tag = "drawer_nav_timer",
+                        onClick = {
+                            onDismiss()
+                            onOpenTimer()
+                        },
+                    )
+                    DrawerNavRow(
+                        label = s.drawerQueue,
+                        icon = Icons.Outlined.MusicNote,
+                        tag = "drawer_nav_queue",
+                        onClick = {
+                            onDismiss()
+                            onOpenQueue()
+                        },
+                    )
+                }
+
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 24.dp),
+                    color = Color.White.copy(alpha = 0.12f),
+                )
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    DrawerNavRow(
                         label = s.navSettings,
-                        icon = Icons.Rounded.Settings,
-                        selected = false,
+                        icon = Icons.Outlined.Settings,
+                        tag = "drawer_nav_settings",
                         onClick = {
                             onDismiss()
                             onOpenSettings()
                         },
-                        tag = "drawer_nav_settings",
+                    )
+                    DrawerNavRow(
+                        label = s.drawerDeveloperSupport,
+                        icon = Icons.Outlined.ShoppingCart,
+                        tag = "drawer_nav_support",
+                        onClick = {
+                            onDismiss()
+                            onSupportDeveloper()
+                        },
+                    )
+                    DrawerNavRow(
+                        label = s.drawerChangeLanguage,
+                        icon = Icons.Outlined.Language,
+                        tag = "drawer_nav_language",
+                        onClick = {
+                            onDismiss()
+                            onToggleLanguage()
+                        },
+                    )
+                    DrawerNavRow(
+                        label = s.drawerRate,
+                        icon = Icons.Outlined.ThumbUp,
+                        tag = "drawer_nav_rate",
+                        onClick = {
+                            onDismiss()
+                            onRateApp()
+                        },
+                    )
+                    DrawerNavRow(
+                        label = s.drawerPrivacy,
+                        icon = Icons.Outlined.Description,
+                        tag = "drawer_nav_privacy",
+                        onClick = {
+                            onDismiss()
+                            onPrivacyPolicy()
+                        },
+                    )
+                    DrawerNavRow(
+                        label = s.drawerShare,
+                        icon = Icons.Outlined.Share,
+                        tag = "drawer_nav_share",
+                        onClick = {
+                            onDismiss()
+                            onShareApp()
+                        },
+                    )
+                    DrawerNavRow(
+                        label = s.drawerContact,
+                        icon = Icons.Outlined.ChatBubbleOutline,
+                        tag = "drawer_nav_contact",
+                        onClick = {
+                            onDismiss()
+                            onContactUs()
+                        },
                     )
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SegmentPillButton(
-    label: String,
-    icon: ImageVector?,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val p = AeroTheme.palette
-    val bg by animateColorAsState(
-        targetValue = if (selected) p.accentPrimary else Color.Transparent,
-        animationSpec = tween(220),
-        label = "seg_bg",
-    )
-    Box(
-        modifier = modifier
-            .minimumInteractiveComponentSize()
-            .height(44.dp)
-            .clip(RoundedCornerShape(20.dp))
-            .background(bg)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            if (icon != null) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = label,
-                    tint = if (selected) OnAccentWhite else p.iconMuted,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge.copy(
-                    color = if (selected) OnAccentWhite else p.textSecondary,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                    fontSize = 13.sp,
-                ),
-            )
-        }
-    }
-}
-
-@Composable
-private fun ThemeSwatchRow(
-    label: String,
-    option: AppAccentTheme,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    val p = AeroTheme.palette
-    val borderColor by animateColorAsState(
-        targetValue = if (selected) option.primary else p.glassBorder,
-        animationSpec = tween(220),
-        label = "swatch_border",
-    )
-    val bgColor by animateColorAsState(
-        targetValue = if (selected) option.primary.copy(alpha = if (p.isDark) 0.22f else 0.14f) else p.glassFillSubtle,
-        animationSpec = tween(220),
-        label = "swatch_bg",
-    )
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .minimumInteractiveComponentSize()
-            .clip(RoundedCornerShape(16.dp))
-            .background(bgColor)
-            .border(width = if (selected) 1.5.dp else 1.dp, color = borderColor, shape = RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp)
-            .testTag("theme_swatch_${option.id}"),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(width = 36.dp, height = 22.dp)
-                .clip(RoundedCornerShape(11.dp))
-                .background(Brush.horizontalGradient(listOf(option.primary, option.secondary)))
-                .border(1.dp, OnAccentWhite.copy(alpha = 0.5f), RoundedCornerShape(11.dp)),
-        )
-        Spacer(modifier = Modifier.width(12.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium.copy(
-                color = p.textPrimary,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-            ),
-            modifier = Modifier.weight(1f),
-        )
-        if (selected) {
-            Box(
-                modifier = Modifier
-                    .size(22.dp)
-                    .clip(CircleShape)
-                    .background(option.primary),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Check,
-                    contentDescription = "Selected",
-                    tint = OnAccentWhite,
-                    modifier = Modifier.size(14.dp),
-                )
             }
         }
     }
@@ -503,35 +293,33 @@ private fun ThemeSwatchRow(
 private fun DrawerNavRow(
     label: String,
     icon: ImageVector,
-    selected: Boolean,
-    onClick: () -> Unit,
     tag: String,
+    onClick: () -> Unit,
+    selected: Boolean = false,
 ) {
-    val p = AeroTheme.palette
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .minimumInteractiveComponentSize()
-            .clip(RoundedCornerShape(16.dp))
-            .background(if (selected) p.accentPrimary.copy(alpha = if (p.isDark) 0.24f else 0.14f) else Color.Transparent)
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (selected) Color.White.copy(alpha = 0.06f) else Color.Transparent)
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 11.dp)
+            .padding(horizontal = 14.dp, vertical = 14.dp)
             .testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Icon(
             imageVector = icon,
             contentDescription = label,
-            tint = if (selected) p.accentPrimary else p.iconMuted,
-            modifier = Modifier.size(21.dp),
+            tint = if (selected) DrawerAccent else DrawerMuted,
+            modifier = Modifier.size(22.dp),
         )
         Text(
             text = label,
+            color = if (selected) DrawerAccent else DrawerText,
             style = MaterialTheme.typography.bodyLarge.copy(
-                color = if (selected) p.accentPrimary else p.textPrimary,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                fontSize = 14.sp,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                fontSize = 15.sp,
             ),
         )
     }
