@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,7 +23,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.Song
+import com.example.data.SongDisplayMode
 import com.example.ui.components.DeviceAudioStatusCard
+import com.example.ui.components.SongGridCard
 import com.example.ui.components.TrackRowCard
 import com.example.ui.i18n.AeroStrings
 import com.example.ui.theme.AeroTheme
@@ -89,15 +92,34 @@ fun ExploreScreen(
                     )
                 }
             } else {
-                items(uiState.songs, key = { it.id }) { song ->
-                    TrackRowCard(
-                        song = song,
-                        isCurrentSong = uiState.currentSong?.id == song.id,
-                        isPlaying = uiState.isPlaying,
-                        onClick = { onSongClick(song) },
-                        onPlayClick = { onSongPlayClick(song) },
-                        trailingBadge = formatTime(song.durationSeconds),
-                    )
+                if (uiState.songDisplayMode == SongDisplayMode.GRID) {
+                    items(uiState.songs.chunked(2), key = { row -> "grid_${row.first().id}" }) { row ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            row.forEach { song ->
+                                SongGridCard(
+                                    song = song,
+                                    isCurrentSong = uiState.currentSong?.id == song.id,
+                                    isPlaying = uiState.isPlaying,
+                                    onClick = { onSongClick(song) },
+                                    onPlayClick = { onSongPlayClick(song) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            if (row.size == 1) Spacer(modifier = Modifier.weight(1f))
+                        }
+                    }
+                } else {
+                    items(uiState.songs, key = { it.id }) { song ->
+                        TrackRowCard(
+                            song = song,
+                            isCurrentSong = uiState.currentSong?.id == song.id,
+                            isPlaying = uiState.isPlaying,
+                            onClick = { onSongClick(song) },
+                            onPlayClick = { onSongPlayClick(song) },
+                            trailingBadge = formatTime(song.durationSeconds),
+                            compact = uiState.songDisplayMode == SongDisplayMode.COMPACT,
+                        )
+                    }
                 }
             }
         }

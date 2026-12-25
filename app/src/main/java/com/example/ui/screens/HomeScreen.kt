@@ -56,11 +56,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.example.R
 import com.example.data.Song
+import com.example.data.SongDisplayMode
 import com.example.ui.components.DeviceAudioStatusCard
 import com.example.ui.components.GlassCard
 import com.example.ui.components.GlassCircleIconButton
 import com.example.ui.components.GoldCrownBadge
 import com.example.ui.components.SongArtworkImage
+import com.example.ui.components.SongGridCard
 import com.example.ui.components.TrackRowCard
 import com.example.ui.components.UserAvatarBadge
 import com.example.ui.i18n.AeroStrings
@@ -427,14 +429,33 @@ private fun HomeCollectionScreen(
                 )
             }
         } else {
-            items(songs, key = { "collection_${it.id}" }) { song ->
-                TrackRowCard(
-                    song = song,
-                    isCurrentSong = uiState.currentSong?.id == song.id,
-                    isPlaying = uiState.isPlaying,
-                    onClick = { onSongClick(song) },
-                    onPlayClick = { onSongPlayClick(song) },
-                )
+            if (uiState.songDisplayMode == SongDisplayMode.GRID) {
+                items(songs.chunked(2), key = { row -> "collection_grid_${row.first().id}" }) { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        row.forEach { song ->
+                            SongGridCard(
+                                song = song,
+                                isCurrentSong = uiState.currentSong?.id == song.id,
+                                isPlaying = uiState.isPlaying,
+                                onClick = { onSongClick(song) },
+                                onPlayClick = { onSongPlayClick(song) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        if (row.size == 1) Spacer(modifier = Modifier.weight(1f))
+                    }
+                }
+            } else {
+                items(songs, key = { "collection_${it.id}" }) { song ->
+                    TrackRowCard(
+                        song = song,
+                        isCurrentSong = uiState.currentSong?.id == song.id,
+                        isPlaying = uiState.isPlaying,
+                        onClick = { onSongClick(song) },
+                        onPlayClick = { onSongPlayClick(song) },
+                        compact = uiState.songDisplayMode == SongDisplayMode.COMPACT,
+                    )
+                }
             }
         }
     }

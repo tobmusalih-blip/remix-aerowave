@@ -66,8 +66,10 @@ import com.example.data.ArtworkType
 import com.example.data.MusicRepository
 import com.example.data.Playlist
 import com.example.data.Song
+import com.example.data.SongDisplayMode
 import com.example.ui.components.ArtworkImage
 import com.example.ui.components.SongArtworkImage
+import com.example.ui.components.SongGridCard
 import com.example.ui.components.GlassCard
 import com.example.ui.components.GoldCrownBadge
 import com.example.ui.components.TrackRowCard
@@ -310,8 +312,34 @@ fun QueueLyricsBottomSheet(
             if (tabIndex == 0) {
                 val queue = uiState.playbackQueue.ifEmpty { uiState.songs }
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(queue, key = { "q_${it.id}" }) { track ->
-                        TrackRowCard(song = track, isCurrentSong = track.id == currentSong.id, isPlaying = uiState.isPlaying, onClick = { onSelectSong(track) }, onPlayClick = { onSelectSong(track) }, trailingBadge = formatTime(track.durationSeconds))
+                    if (uiState.songDisplayMode == SongDisplayMode.GRID) {
+                        items(queue.chunked(2), key = { row -> "q_grid_${row.first().id}" }) { row ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                row.forEach { track ->
+                                    SongGridCard(
+                                        song = track,
+                                        isCurrentSong = track.id == currentSong.id,
+                                        isPlaying = uiState.isPlaying,
+                                        onClick = { onSelectSong(track) },
+                                        onPlayClick = { onSelectSong(track) },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                                if (row.size == 1) Spacer(modifier = Modifier.weight(1f))
+                            }
+                        }
+                    } else {
+                        items(queue, key = { "q_${it.id}" }) { track ->
+                            TrackRowCard(
+                                song = track,
+                                isCurrentSong = track.id == currentSong.id,
+                                isPlaying = uiState.isPlaying,
+                                onClick = { onSelectSong(track) },
+                                onPlayClick = { onSelectSong(track) },
+                                trailingBadge = formatTime(track.durationSeconds),
+                                compact = uiState.songDisplayMode == SongDisplayMode.COMPACT,
+                            )
+                        }
                     }
                 }
             } else {
@@ -448,8 +476,34 @@ fun PlaylistDetailBottomSheet(
                         Text(s.emptyPlaylist, style = MaterialTheme.typography.bodyMedium.copy(color = p.textSecondary))
                     }
                 } else {
-                    items(tracks, key = { "pld_${it.id}" }) { song ->
-                        TrackRowCard(song = song, isCurrentSong = uiState.currentSong?.id == song.id, isPlaying = uiState.isPlaying, onClick = { onPlaySong(song) }, onPlayClick = { onPlaySong(song) }, trailingBadge = formatTime(song.durationSeconds))
+                    if (uiState.songDisplayMode == SongDisplayMode.GRID) {
+                        items(tracks.chunked(2), key = { row -> "pld_grid_${row.first().id}" }) { row ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                row.forEach { song ->
+                                    SongGridCard(
+                                        song = song,
+                                        isCurrentSong = uiState.currentSong?.id == song.id,
+                                        isPlaying = uiState.isPlaying,
+                                        onClick = { onPlaySong(song) },
+                                        onPlayClick = { onPlaySong(song) },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                                if (row.size == 1) Spacer(modifier = Modifier.weight(1f))
+                            }
+                        }
+                    } else {
+                        items(tracks, key = { "pld_${it.id}" }) { song ->
+                            TrackRowCard(
+                                song = song,
+                                isCurrentSong = uiState.currentSong?.id == song.id,
+                                isPlaying = uiState.isPlaying,
+                                onClick = { onPlaySong(song) },
+                                onPlayClick = { onPlaySong(song) },
+                                trailingBadge = formatTime(song.durationSeconds),
+                                compact = uiState.songDisplayMode == SongDisplayMode.COMPACT,
+                            )
+                        }
                     }
                 }
             }

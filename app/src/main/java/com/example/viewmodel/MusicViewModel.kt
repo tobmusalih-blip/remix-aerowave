@@ -23,6 +23,7 @@ import com.example.data.MusicRepository
 import com.example.data.Playlist
 import com.example.data.RepeatMode
 import com.example.data.Song
+import com.example.data.SongDisplayMode
 import com.example.ui.i18n.AppLanguage
 import com.example.ui.i18n.AppStrings
 import com.example.ui.i18n.playlistTitle
@@ -78,6 +79,8 @@ data class MusicUiState(
     val themeMode: AppThemeMode = AppThemeMode.LIGHT,
     val accentTheme: AppAccentTheme = AppAccentTheme.LAVENDER,
     val appLanguage: AppLanguage = AppLanguage.EN,
+    val songDisplayMode: SongDisplayMode = SongDisplayMode.STANDARD,
+    val isSettingsScreenOpen: Boolean = false,
     val currentContextPlaylistId: String? = null,
     val activePlaylistDetail: Playlist? = null,
     val feedbackMessage: String? = null,
@@ -194,9 +197,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val loadedModeKey = MusicRepository.loadThemeMode(appContext)
         val loadedThemeId = MusicRepository.loadAccentThemeId(appContext)
         val loadedLangCode = MusicRepository.loadLanguage(appContext)
+        val loadedDisplayModeKey = MusicRepository.loadSongDisplayMode(appContext)
         val mode = AppThemeMode.entries.find { it.storageKey == loadedModeKey } ?: AppThemeMode.LIGHT
         val accent = AppAccentTheme.entries.find { it.id == loadedThemeId } ?: AppAccentTheme.LAVENDER
         val lang = AppLanguage.entries.find { it.code == loadedLangCode } ?: AppLanguage.EN
+        val displayMode = SongDisplayMode.entries.find { it.storageKey == loadedDisplayModeKey }
+            ?: SongDisplayMode.STANDARD
         _uiState.update { state ->
             state.copy(
                 favoriteSongIds = loadedFavs,
@@ -205,6 +211,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 themeMode = mode,
                 accentTheme = accent,
                 appLanguage = lang,
+                songDisplayMode = displayMode,
             )
         }
         bindPlaybackService()
@@ -325,6 +332,20 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(isSideDrawerOpen = false) }
     }
 
+    fun openSettings() {
+        _uiState.update {
+            it.copy(
+                isSideDrawerOpen = false,
+                isNowPlayingOpen = false,
+                isSettingsScreenOpen = true,
+            )
+        }
+    }
+
+    fun closeSettings() {
+        _uiState.update { it.copy(isSettingsScreenOpen = false) }
+    }
+
     fun setThemeMode(mode: AppThemeMode) {
         MusicRepository.saveThemeMode(appContext, mode.storageKey)
         _uiState.update { it.copy(themeMode = mode) }
@@ -338,6 +359,11 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 feedbackMessage = "${currentStrings.themesTitle} · ${currentStrings.themeTitle(accent)}",
             )
         }
+    }
+
+    fun setSongDisplayMode(mode: SongDisplayMode) {
+        MusicRepository.saveSongDisplayMode(appContext, mode.storageKey)
+        _uiState.update { it.copy(songDisplayMode = mode) }
     }
 
     fun selectTab(tab: BottomTab) {

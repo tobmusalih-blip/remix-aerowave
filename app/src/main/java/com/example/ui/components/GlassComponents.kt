@@ -480,6 +480,7 @@ fun TrackRowCard(
     onPlayClick: () -> Unit,
     modifier: Modifier = Modifier,
     trailingBadge: String? = null,
+    compact: Boolean = false,
 ) {
     val p = AeroTheme.palette
     GlassCard(
@@ -495,24 +496,33 @@ fun TrackRowCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 10.dp, end = 8.dp, top = 9.dp, bottom = 9.dp),
+                .padding(
+                    start = if (compact) 8.dp else 10.dp,
+                    end = 8.dp,
+                    top = if (compact) 6.dp else 9.dp,
+                    bottom = if (compact) 6.dp else 9.dp,
+                ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             SongArtworkImage(
                 song = song,
                 contentDescription = song.title,
                 modifier = Modifier
-                    .size(50.dp)
-                    .clip(RoundedCornerShape(13.dp))
-                    .border(1.dp, p.glassBorder.copy(alpha = 0.65f), RoundedCornerShape(13.dp)),
+                    .size(if (compact) 40.dp else 50.dp)
+                    .clip(RoundedCornerShape(if (compact) 11.dp else 13.dp))
+                    .border(
+                        1.dp,
+                        p.glassBorder.copy(alpha = 0.65f),
+                        RoundedCornerShape(if (compact) 11.dp else 13.dp),
+                    ),
             )
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(if (compact) 9.dp else 12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = song.title,
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp,
+                        fontSize = if (compact) 14.sp else 15.sp,
                         color = p.textPrimary,
                     ),
                     maxLines = 1,
@@ -535,6 +545,7 @@ fun TrackRowCard(
                     )
                 }
             }
+
             if (trailingBadge != null) {
                 Text(
                     text = trailingBadge,
@@ -575,6 +586,7 @@ fun TrackRowCard(
                     )
                 }
             }
+
         }
     }
 }

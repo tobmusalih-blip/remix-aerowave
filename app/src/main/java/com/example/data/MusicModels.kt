@@ -15,6 +15,12 @@ enum class RepeatMode {
     ONE,
 }
 
+enum class SongDisplayMode(val storageKey: String) {
+    STANDARD("standard"),
+    COMPACT("compact"),
+    GRID("grid"),
+}
+
 enum class ArtworkType {
     DEFAULT,
     DREAMY_ESCAPE,

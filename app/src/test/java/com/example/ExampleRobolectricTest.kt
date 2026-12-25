@@ -36,6 +36,16 @@ class ExampleRobolectricTest {
   }
 
   @Test
+  fun `song display mode is persisted`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    MusicRepository.saveSongDisplayMode(context, "grid")
+
+    assertEquals("grid", MusicRepository.loadSongDisplayMode(context))
+
+    MusicRepository.saveSongDisplayMode(context, "standard")
+  }
+
+  @Test
   fun `audio URI must reference an external MediaStore audio item`() {
     val validUri = "content://media/external/audio/media/42"
     assertEquals(validUri, AudioMediaUri.parse(validUri).toString())

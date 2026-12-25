@@ -44,6 +44,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.BottomTab
+import com.example.data.SongDisplayMode
 import com.example.ui.components.FrostedBottomNavBar
 import com.example.ui.components.FrostedSideDrawerOverlay
 import com.example.ui.components.GlassCard
@@ -61,6 +62,7 @@ import com.example.ui.screens.PlaylistDetailBottomSheet
 import com.example.ui.screens.PremiumScreen
 import com.example.ui.screens.ProfileMenuBottomSheet
 import com.example.ui.screens.QueueLyricsBottomSheet
+import com.example.ui.screens.SettingsScreen
 import com.example.ui.theme.AeroTheme
 import com.example.ui.theme.AeroWaveTheme
 import com.example.ui.theme.AppThemeMode
@@ -142,6 +144,17 @@ fun AeroWaveApp(
         val listBottomPadding = PaddingValues(bottom = 176.dp)
 
         IridescentBackground(modifier = Modifier.fillMaxSize()) {
+            if (uiState.isSettingsScreenOpen) {
+                SettingsScreen(
+                    accentTheme = uiState.accentTheme,
+                    language = uiState.appLanguage,
+                    songDisplayMode = uiState.songDisplayMode,
+                    onBack = viewModel::closeSettings,
+                    onSelectLanguage = viewModel::setLanguage,
+                    onSelectTheme = viewModel::setAccentTheme,
+                    onSelectSongDisplayMode = viewModel::setSongDisplayMode,
+                )
+            } else {
             AnimatedContent(
                 targetState = uiState.activeTab,
                 transitionSpec = { fadeIn() togetherWith fadeOut() },
@@ -298,8 +311,9 @@ fun AeroWaveApp(
                 onSelectTheme = viewModel::setAccentTheme,
                 onNavigateTab = viewModel::selectTab,
                 onOpenEqualizer = viewModel::openEqualizer,
-                onOpenSettings = viewModel::openProfileMenu,
+                onOpenSettings = viewModel::openSettings,
             )
+            }
 
             // Frosted Toast / Feedback Pill
             AnimatedVisibility(

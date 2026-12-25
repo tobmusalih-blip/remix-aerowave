@@ -68,6 +68,7 @@ object MusicRepository {
     private const val KEY_THEME_MODE = "theme_mode"
     private const val KEY_ACCENT_THEME_ID = "accent_theme_id"
     private const val KEY_LANGUAGE = "app_language"
+    private const val KEY_SONG_DISPLAY_MODE = "song_display_mode"
 
     suspend fun loadDeviceSongs(context: Context): List<Song> = withContext(Dispatchers.IO) {
         val projection = arrayOf(
@@ -167,6 +168,17 @@ object MusicRepository {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY_ACCENT_THEME_ID, themeId)
+            .apply()
+    }
+
+    fun loadSongDisplayMode(context: Context): String =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_SONG_DISPLAY_MODE, "standard") ?: "standard"
+
+    fun saveSongDisplayMode(context: Context, modeKey: String) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_SONG_DISPLAY_MODE, modeKey)
             .apply()
     }
 

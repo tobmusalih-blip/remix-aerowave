@@ -140,6 +140,19 @@ data class AppStrings(
     val presetPrefix: String,
     val freeListenerDesc: String,
     val premiumMemberDesc: String,
+
+    // Settings
+    val settingsTitle: String,
+    val settingsBack: String,
+    val settingsDisplayMode: String,
+    val settingsStandard: String,
+    val settingsCompact: String,
+    val settingsGrid: String,
+    val settingsCredits: String,
+    val settingsAppVersion: String,
+    val settingsRights: String,
+    val settingsDeveloper: String,
+    val settingsLocalFilesNotice: String,
 )
 
 private val EnglishStrings = AppStrings(
@@ -253,6 +266,18 @@ private val EnglishStrings = AppStrings(
     presetPrefix = "Preset",
     freeListenerDesc = "Free Listener · Upgrade anytime",
     premiumMemberDesc = "AeroWave Premium Member",
+
+    settingsTitle = "Settings",
+    settingsBack = "Back",
+    settingsDisplayMode = "Song display",
+    settingsStandard = "Standard list",
+    settingsCompact = "Compact cards",
+    settingsGrid = "Large artwork grid",
+    settingsCredits = "About AeroWave",
+    settingsAppVersion = "Version",
+    settingsRights = "© 2026 AeroWave. All rights reserved.",
+    settingsDeveloper = "Developed by the AeroWave team",
+    settingsLocalFilesNotice = "Audio files stay on your device. AeroWave reads local files only after you grant access.",
 )
 
 private val ArabicStrings = AppStrings(
@@ -366,6 +391,18 @@ private val ArabicStrings = AppStrings(
     presetPrefix = "الوضع",
     freeListenerDesc = "باقة مجانية · يمكنك الترقية بأي وقت",
     premiumMemberDesc = "عضو AeroWave بريميوم",
+
+    settingsTitle = "الإعدادات",
+    settingsBack = "رجوع",
+    settingsDisplayMode = "طريقة عرض الأغاني",
+    settingsStandard = "قائمة قياسية",
+    settingsCompact = "بطاقات مدمجة",
+    settingsGrid = "شبكة بأغلفة كبيرة",
+    settingsCredits = "حول AeroWave",
+    settingsAppVersion = "الإصدار",
+    settingsRights = "© 2026 AeroWave. جميع الحقوق محفوظة.",
+    settingsDeveloper = "تطوير فريق AeroWave",
+    settingsLocalFilesNotice = "تبقى الملفات الصوتية على جهازك. لا يصل AeroWave إلى الملفات المحلية إلا بعد منح الإذن.",
 )
 
 fun stringsForLanguage(language: AppLanguage): AppStrings = when (language) {
